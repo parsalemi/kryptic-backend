@@ -5,16 +5,14 @@ WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
-COPY knexfile.js ./
 
 # Install dependencies
 RUN npm ci
-RUN npm install --save-dev typescript ts-node @types/node
 
 # Copy source code
 COPY . .
 
-# Build TypeScript
+# Build TypeScript (compiles src/**/*.ts and knexfile.ts to dist/)
 RUN npm run build
 
 # Production stage
@@ -24,13 +22,13 @@ WORKDIR /app
 
 # Install only production dependencies
 COPY package*.json ./
-RUN npm ci
+RUN npm ci --omit=dev
 
 # Copy built files from builder
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/knexfile.js ./knexfile.js
-COPY --from=builder /app/src/migrations ./dist/migrations
-COPY --from=builder /app/src/seeds ./dist/seeds
+COPY --from=builder /app/dist/db/migrations ./dist/db/migrations
+COPY --from=builder /app/dist/db/seeds ./dist/db/seeds
 
 # Create uploads directory
 RUN mkdir -p uploads/messages uploads/profile
@@ -40,7 +38,7 @@ ENV NODE_ENV=production
 ENV PORT=3000
 
 # Expose ports
-EXPOSE 3000 3001
+EXPOSE 3000
 
 # Start application
 CMD ["node", "dist/app.js"]
