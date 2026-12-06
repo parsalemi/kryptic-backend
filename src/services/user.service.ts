@@ -1,0 +1,86 @@
+import { User, UserCreateDTO } from '../models/user.model.js';
+import userDB from '../db/queries/user.queries.js';
+import { generateId, omit } from '../utils/helpers.js';
+
+export class UserService {
+  /**
+   * Get a user's public profile (without password) by id. O(1) PK lookup.
+   */
+  async getUserProfile(userId: string): Promise<Omit<User, 'password'> | null> {
+    const user = await userDB.getUserById(userId);
+    if (!user) {
+      return null;
+    }
+    return omit(user, ['password']);
+  }
+
+  /**
+   * Get a user's public key by id (needed for client-side RSA encryption).
+   * O(1) PK lookup.
+   */
+  async getPublicKey(userId: string): Promise<{ publicKey: string } | null> {
+    const user = await userDB.getUserById(userId);
+    if (!user) {
+      return null;
+    }
+    return { publicKey: user.public_key };
+  }
+
+  /**
+   * Look up a user by exact username. O(1) indexed lookup on username (unique index).
+   * Returns null if not found or if it's the current user.
+   */
+  async findUserByUsername(
+    username: string,
+    currentUserId: string,
+  ): Promise<User | null> {
+    const user = await userDB.getUserByUsername(username);
+    if (!user || user.id === currentUserId) {
+      return null;
+    }
+    return user;
+  }
+
+  /**
+   * Update user status (online/offline/away/busy). O(1) PK update.
+   */
+  async updateStatus(
+    userId: string,
+    status: 'online' | 'offline' | 'busy' | 'away',
+  ): Promise<void> {
+    const user = await userDB.getUserById(userId);
+    if (!user) {
+      throw new Error('User not found');
+    }
+    await userDB.updateStatus(user, status);
+  }
+
+  /**
+   * Create a new user record.
+   */
+  async createUser(data: UserCreateDTO): Promise<string> {
+    const existing = await userDB.getUserByEmail(data.email);
+    if (existing) {
+      throw new Error('User with this email already exists');
+    }
+
+    const existingUsername = await userDB.getUserByUsername(data.username);
+    if (existingUsername) {
+      throw new Error('Username already taken');
+    }
+
+    const userId = generateId();
+    await userDB.registerUser({
+      id: userId,
+      ...data,
+      status: 'online',
+      last_seen_at: new Date(),
+      created_at: new Date(),
+      updated_at: new Date(),
+    });
+
+    return userId;
+  }
+}
+
+export const userService = new UserService();

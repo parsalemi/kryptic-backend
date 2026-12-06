@@ -7,7 +7,10 @@ import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server as SocketServer } from 'socket.io';
 import messageRoute from './routes/message.route.js';
+import userRoute from './routes/user.route.js';
+import mediaRoute from './routes/media.route.js';
 import { MessageSocket } from './sockets/message.socket.js';
+import { TypingSocket } from './sockets/typing.socket.js';
 
 dotenv.config({ path: `.env.${process.env['NODE_ENV']}` });
 
@@ -35,6 +38,8 @@ app.use('/uploads', express.static('uploads'));
 
 // Routes
 app.use('/messages', messageRoute);
+app.use('/users', userRoute);
+app.use('/media', mediaRoute);
 
 app.get('/', (_req, res) => {
   res.status(200).json({
@@ -44,9 +49,12 @@ app.get('/', (_req, res) => {
   });
 });
 
-// Socket.io real-time messaging
+// Socket.io real-time namespaces
 const messageSocket = new MessageSocket(io);
 messageSocket.connect();
+
+const typingSocket = new TypingSocket(io);
+typingSocket.connect();
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err.stack);
