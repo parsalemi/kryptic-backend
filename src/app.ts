@@ -9,8 +9,8 @@ import { Server as SocketServer } from 'socket.io';
 import messageRoute from './routes/message.route.js';
 import userRoute from './routes/user.route.js';
 import mediaRoute from './routes/media.route.js';
-import { MessageSocket } from './sockets/message.socket.js';
-import { TypingSocket } from './sockets/typing.socket.js';
+import { initSockets } from './sockets/index.js';
+import { startMessageCleanupJob } from './jobs/message-cleanup.job.js';
 
 dotenv.config({ path: `.env.${process.env['NODE_ENV']}` });
 
@@ -49,12 +49,11 @@ app.get('/', (_req, res) => {
   });
 });
 
-// Socket.io real-time namespaces
-const messageSocket = new MessageSocket(io);
-messageSocket.connect();
+// Socket.io (auth + messages + typing)
+initSockets(io);
 
-const typingSocket = new TypingSocket(io);
-typingSocket.connect();
+// Periodic job: soft-delete messages read more than 30 minutes ago
+startMessageCleanupJob();
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err.stack);

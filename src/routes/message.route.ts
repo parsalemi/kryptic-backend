@@ -1,8 +1,18 @@
 import { Router } from 'express';
+import { body } from 'express-validator';
 import { messageController } from '../controllers/message.controller.js';
 import { authMiddleware } from '../middlewares/auth.middelware.js';
+import { validationMiddleware } from '../middlewares/validation.middleware.js';
 
 const router = Router();
+
+const sendMessageValidation = [
+  body('receiverId').isString().notEmpty().withMessage('receiverId is required'),
+  body('content').isString().notEmpty().withMessage('content is required'),
+  body('sessionKey').isString().notEmpty().withMessage('sessionKey is required'),
+  body('iv').isString().notEmpty().withMessage('iv is required'),
+  body('authTag').isString().notEmpty().withMessage('authTag is required'),
+];
 
 /**
  * Send a hybrid-encrypted message (protected).
@@ -11,6 +21,8 @@ const router = Router();
 router.post(
   '/',
   authMiddleware.authenticate.bind(authMiddleware),
+  sendMessageValidation,
+  validationMiddleware.validate(sendMessageValidation),
   messageController.sendMessage.bind(messageController),
 );
 

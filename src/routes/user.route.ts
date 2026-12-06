@@ -1,8 +1,16 @@
 import { Router } from 'express';
+import { body } from 'express-validator';
 import { userController } from '../controllers/user.controller.js';
 import { authMiddleware } from '../middlewares/auth.middelware.js';
+import { validationMiddleware } from '../middlewares/validation.middleware.js';
 
 const router = Router();
+
+const updateStatusValidation = [
+  body('status')
+    .isIn(['online', 'offline', 'busy', 'away'])
+    .withMessage('Status must be online, offline, busy, or away'),
+];
 
 /**
  * Get the authenticated user's profile (protected).
@@ -11,6 +19,15 @@ router.get(
   '/me',
   authMiddleware.authenticate.bind(authMiddleware),
   userController.getProfile.bind(userController),
+);
+
+/**
+ * Get a user's profile by ID (protected).
+ */
+router.get(
+  '/:userId',
+  authMiddleware.authenticate.bind(authMiddleware),
+  userController.getProfileById.bind(userController),
 );
 
 /**
@@ -40,6 +57,8 @@ router.get(
 router.post(
   '/status',
   authMiddleware.authenticate.bind(authMiddleware),
+  updateStatusValidation,
+  validationMiddleware.validate(updateStatusValidation),
   userController.updateStatus.bind(userController),
 );
 

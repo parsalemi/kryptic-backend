@@ -27,6 +27,13 @@ export class UserService {
   }
 
   /**
+   * Get a user's public profile by ID (excluding password). O(1) PK lookup.
+   */
+  async getUserProfileById(userId: string): Promise<Omit<User, 'password'> | null> {
+    return this.getUserProfile(userId);
+  }
+
+  /**
    * Look up a user by exact username. O(1) indexed lookup on username (unique index).
    * Returns null if not found or if it's the current user.
    */

@@ -1,0 +1,166 @@
+import { Server, Socket } from 'socket.io';
+import { JWTService } from '../configs/jwt.js';
+import { messageService } from '../services/message.service.js';
+
+export interface AuthenticatedSocket extends Socket {
+  userId?: string;
+  user?: {
+    userId: string;
+    email: string;
+    username: string;
+  };
+}
+
+/**
+ * Authenticate every socket connection using the JWT access token
+ * passed in the Socket.io `auth` object.
+ */
+function authenticate(socket: AuthenticatedSocket, next: (err?: Error) => void): void {
+  try {
+    const token = (socket.handshake.auth as { token?: string })?.token;
+    if (!token) {
+      next(new Error('Authentication token required'));
+      return;
+    }
+
+    const payload = JWTService.verifyAccessToken(token);
+    socket.userId = payload.userId;
+    socket.user = {
+      userId: payload.userId,
+      email: payload.email,
+      username: payload.username,
+    };
+
+    next();
+  } catch (error) {
+    next(new Error('Invalid or expired access token'));
+  }
+}
+
+/**
+ * Initialize all Socket.io namespaces and event handlers.
+ */
+export function initSockets(io: Server): void {
+  io.use(authenticate);
+
+  io.on('connection', (socket: AuthenticatedSocket) => {
+    const userId = socket.userId as string;
+    console.log(`[socket] user connected: ${userId} (socket: ${socket.id})`);
+
+    // Join a personal room for direct notifications
+    socket.join(`user:${userId}`);
+
+    // ------------------------------------------------------------------
+    // Message events
+    // ------------------------------------------------------------------
+
+    socket.on(
+      'join_conversation',
+      (otherUserId: string) => {
+        const room = [userId, otherUserId].sort().join(':');
+        socket.join(`conv:${room}`);
+        console.log(`[socket] ${userId} joined conversation ${room}`);
+      },
+    );
+
+    socket.on(
+      'send_message',
+      async (
+        payload: {
+          receiverId: string;
+          content: string;
+          sessionKey: string;
+          iv: string;
+          authTag: string;
+        },
+        callback?: (result: { ok: boolean; messageId?: string; error?: string }) => void,
+      ) => {
+        const senderId = socket.userId as string;
+        try {
+          const message = await messageService.sendMessage(senderId, {
+            receiver_id: payload.receiverId,
+            content: payload.content,
+            session_key: payload.sessionKey,
+            iv: payload.iv,
+            auth_tag: payload.authTag,
+          });
+
+          const room = [senderId, payload.receiverId].sort().join(':');
+
+          // Notify both participants
+          io.to(`conv:${room}`).emit('message_received', {
+            message,
+            conversationId: room,
+          });
+
+          // Push to recipient's personal room for cross-tab notification
+          io.to(`user:${payload.receiverId}`).emit('new_message', {
+            message,
+            conversationId: room,
+          });
+
+          callback?.({ ok: true, messageId: message.id });
+        } catch (error) {
+          console.error('[socket] send_message error:', error);
+          callback?.({
+            ok: false,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          });
+        }
+      },
+    );
+
+    socket.on(
+      'mark_read',
+      async (
+        payload: { messageId: string },
+        callback?: (result: { ok: boolean; error?: string }) => void,
+      ) => {
+        const readerId = socket.userId as string;
+        try {
+          await messageService.markMessageAsRead({
+            messageId: payload.messageId,
+            readerId,
+          });
+          callback?.({ ok: true });
+        } catch (error) {
+          console.error('[socket] mark_read error:', error);
+          callback?.({
+            ok: false,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          });
+        }
+      },
+    );
+
+    // ------------------------------------------------------------------
+    // Typing events
+    // ------------------------------------------------------------------
+
+    socket.on(
+      'typing_start',
+      (data: { conversationId: string; receiverId: string }) => {
+        const senderId = socket.userId as string;
+        io.to(`user:${data.receiverId}`).emit('typing_start', {
+          conversationId: data.conversationId,
+          senderId,
+        });
+      },
+    );
+
+    socket.on(
+      'typing_stop',
+      (data: { conversationId: string; receiverId: string }) => {
+        const senderId = socket.userId as string;
+        io.to(`user:${data.receiverId}`).emit('typing_stop', {
+          conversationId: data.conversationId,
+          senderId,
+        });
+      },
+    );
+
+    socket.on('disconnect', () => {
+      console.log(`[socket] user disconnected: ${userId} (socket: ${socket.id})`);
+    });
+  });
+}
