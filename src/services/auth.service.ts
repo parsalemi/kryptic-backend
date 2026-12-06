@@ -1,12 +1,11 @@
 import bcrypt from "bcryptjs";
 import { v4 as uuidv4 } from "uuid";
 import jwt from 'jsonwebtoken';
-import { JWTService, TokenPayload, TokenResponse } from "../configs/jwt.js";
+import { JWTService, TokenPayload } from "../configs/jwt.js";
 import { UserLoginDTO, UserCreateDTO, User } from "../models/user.model.js";
 import { AuthResponse } from "../models/auth.model.js";
-import userDB from "../db/queries/user.queries.js"
+import userDB from "../db/queries/user.queries.js";
 import sessionDB from "../db/queries/session.queries.js";
-import knex from "../db/knex.js";
 
 export class AuthService {
   private readonly SALT_ROUNDS = 12;
@@ -32,9 +31,9 @@ export class AuthService {
       password: passwordHash,
       public_key: data.public_key,
       status: 'online',
-      last_seen_at: knex('users').client.raw('NOW()'),
-      created_at: knex('users').client.raw('NOW()'),
-      updated_at: knex('users').client.raw('NOW()')
+      last_seen_at: new Date(),
+      created_at: new Date(),
+      updated_at: new Date()
     });
 
     const user = await userDB.getUserById(userId);
@@ -98,6 +97,8 @@ export class AuthService {
     };
 
     const tokens = JWTService.generateTokens(payload);
+    const now = new Date();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     await sessionDB.insertSession({
       id: uuidv4(),
@@ -106,10 +107,10 @@ export class AuthService {
       refresh_token: tokens.refreshToken,
       ip_address: ipAddress || '',
       user_agent: userAgent || '',
-      expires_at: knex('sessions').client.raw(`NOW() + INTERVAL '7 days'`),
+      expires_at: expiresAt,
       is_revoked: false,
-      created_at: knex('sessions').client.raw(`NOW()`),
-      updated_at: knex('sessions').client.raw(`NOW()`)
+      created_at: now,
+      updated_at: now
     });
 
     await userDB.updateStatus(user, 'online');

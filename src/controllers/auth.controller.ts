@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '../services/auth.service.js';
-import { User, UserCreateDTO, UserLoginDTO } from '../models/user.model.js';
-import { validate } from 'uuid';
+import { UserCreateDTO, UserLoginDTO } from '../models/user.model.js';
 import { body, validationResult } from 'express-validator';
 
 export class AuthController {

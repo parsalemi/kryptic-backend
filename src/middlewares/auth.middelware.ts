@@ -41,7 +41,7 @@ export class AuthMiddleware {
     }
   }
 
-  optionalAuthenticate(req: Request, res: Response, next: NextFunction): void {
+  optionalAuthenticate(req: Request, _res: Response, next: NextFunction): void {
     const authHeader = req.headers.authorization;
     if(authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
@@ -66,3 +66,5 @@ export class AuthMiddleware {
     next();
   }
 }
+
+export const authMiddleware = new AuthMiddleware();
