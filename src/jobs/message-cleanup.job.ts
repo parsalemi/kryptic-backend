@@ -8,7 +8,7 @@ let timer: NodeJS.Timeout | null = null;
  * Start the periodic job that soft-deletes messages read more than 30 minutes ago.
  * Call this once when the server starts.
  */
-export function startMessageCleanupJob(): void {
+export async function startMessageCleanupJob(): Promise<void> {
   if (timer) {
     return; // already running
   }
@@ -26,10 +26,12 @@ export function startMessageCleanupJob(): void {
     }
   }, CLEANUP_INTERVAL_MS);
 
-  // Run once immediately on start
-  messageService.deleteReadMessagesOlderThan30Minutes().catch((error) => {
+  // Run once immediately on start (errors are logged, not thrown)
+  try {
+    await messageService.deleteReadMessagesOlderThan30Minutes();
+  } catch (error) {
     console.error('[job] initial message cleanup error:', error);
-  });
+  }
 }
 
 /**

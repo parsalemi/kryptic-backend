@@ -24,6 +24,8 @@ const corsOption = {
 const app = express();
 const httpServer = createServer(app);
 
+const PORT = process.env['PORT'] || 3000;
+
 const io = new SocketServer(httpServer, {
   cors: corsOption,
 });
@@ -54,9 +56,6 @@ app.get('/', (_req, res) => {
 // Socket.io (auth + messages + typing)
 initSockets(io);
 
-// Periodic job: soft-delete messages read more than 30 minutes ago
-startMessageCleanupJob();
-
 // 404 handler — return 404 instead of falling through to 500 error handler
 app.use((_req, res) => {
   res.status(404).json({ message: 'Route not found' });
@@ -70,8 +69,14 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   });
 });
 
-const PORT = process.env['PORT'] || 3000;
-httpServer.listen(PORT, () => {
+// Start server and then initialize the cleanup job
+httpServer.listen(PORT, async () => {
   console.log(`kryptic backend is running on port ${PORT}`);
   console.log(`cors origin: ${process.env['CORS_ORIGIN']}`);
+
+  try {
+    await startMessageCleanupJob();
+  } catch (error) {
+    console.error('[job] Failed to start message cleanup job:', error);
+  }
 });
