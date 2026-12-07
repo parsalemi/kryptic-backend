@@ -22,6 +22,16 @@ router.get(
 );
 
 /**
+ * Find a user by exact username (protected).
+ * Query: ?username=...
+ */
+router.get(
+  '/search',
+  authMiddleware.authenticate.bind(authMiddleware),
+  userController.findUser.bind(userController),
+);
+
+/**
  * Get a user's profile by ID (protected).
  */
 router.get(
@@ -38,16 +48,6 @@ router.get(
   '/:userId/public-key',
   authMiddleware.authenticate.bind(authMiddleware),
   userController.getPublicKey.bind(userController),
-);
-
-/**
- * Find a user by exact username (protected).
- * Query: ?username=...
- */
-router.get(
-  '/search',
-  authMiddleware.authenticate.bind(authMiddleware),
-  userController.findUser.bind(userController),
 );
 
 /**
