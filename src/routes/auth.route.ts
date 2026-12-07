@@ -28,3 +28,5 @@ router.get('/me',
   authMiddleware.authenticate.bind(authMiddleware),
   authController.me.bind(authController)
 );
+
+export default router;
