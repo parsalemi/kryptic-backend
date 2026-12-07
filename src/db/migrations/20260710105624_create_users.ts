@@ -2,6 +2,8 @@ import type { Knex } from "knex";
 
 
 export async function up(knex: Knex): Promise<void> {
+  await knex.raw('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+
   await knex.schema.createTable('users', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
     table.string('username', 50).unique().notNullable();
@@ -16,6 +18,8 @@ export async function up(knex: Knex): Promise<void> {
     table.string('avatar_url', 255).nullable();
     table.string('status', 100).defaultTo('online');
     table.timestamp('last_seen_at').defaultTo(knex.fn.now());
+    table.timestamp('created_at').defaultTo(knex.fn.now());
+    table.timestamp('updated_at').defaultTo(knex.fn.now());
   });
 
   await knex.raw(`
@@ -27,7 +31,6 @@ export async function up(knex: Knex): Promise<void> {
 
 
 export async function down(knex: Knex): Promise<void> {
-  await knex.raw(`DROP TRIGGER IF EXITST update_users_updated_at ON users`);
+  await knex.raw('DROP TRIGGER IF EXISTS update_users_updated_at ON users');
   await knex.schema.dropTableIfExists('users');
 }
-
