@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:15-alpine
+    image: postgres:16-alpine
     container_name: kryptic-postgres
     environment:
       POSTGRES_USER: postgres
@@ -17,6 +17,34 @@ services:
       retries: 5
     networks:
       - kryptic-network
+
+  backend:
+    build: .
+    container_name: kryptic-backend
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: kryptic
+      DB_POOL_MIN: 2
+      DB_POOL_MAX: 10
+      JWT_SECRET: dev-secret-change-in-production-min-32-chars
+      JWT_REFRESH_SECRET: dev-refresh-secret-change-in-production-min-32-chars
+      JWT_EXPIRES_IN: 7d
+      JWT_REFRESH_EXPIRES_IN: 30d
+      CORS_ORIGIN: http://localhost:4200
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - kryptic-network
+    volumes:
+      - ./uploads:/app/uploads
 
 networks:
   kryptic-network:

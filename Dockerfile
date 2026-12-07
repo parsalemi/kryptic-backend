@@ -26,7 +26,7 @@ RUN npm ci --omit=dev
 
 # Copy built files from builder
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/knexfile.js ./knexfile.js
+COPY --from=builder /app/dist/knexfile.js ./knexfile.js
 COPY --from=builder /app/dist/db/migrations ./dist/db/migrations
 COPY --from=builder /app/dist/db/seeds ./dist/db/seeds
 
