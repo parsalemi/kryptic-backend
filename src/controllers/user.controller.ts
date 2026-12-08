@@ -131,11 +131,12 @@ export class UserController {
         return;
       }
 
-      const { username, email, password } = req.body;
+      const { username, email, password, public_key } = req.body;
       const user = await this.userService.updateProfile(userId, {
         username,
         email,
         password,
+        public_key,
       });
       if (!user) {
         res.status(404).json({ message: 'User not found' });

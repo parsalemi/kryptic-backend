@@ -9,6 +9,7 @@ export interface ProfileUpdateDTO {
   username?: string;
   email?: string;
   password?: string;
+  public_key?: string;
 }
 
 export class UserService {
@@ -84,7 +85,7 @@ export class UserService {
       throw new Error('User not found');
     }
 
-    const patch: Partial<Pick<User, 'username' | 'email' | 'password'>> = {};
+    const patch: Partial<Pick<User, 'username' | 'email' | 'password' | 'public_key'>> = {};
 
     if (updates.username && updates.username !== user.username) {
       const existing = await userDB.getUserByUsername(updates.username);
@@ -104,6 +105,11 @@ export class UserService {
 
     if (updates.password) {
       patch.password = await bcrypt.hash(updates.password, SALT_ROUNDS);
+    }
+
+    // Used to backfill accounts created before the client uploaded a key.
+    if (updates.public_key && updates.public_key !== user.public_key) {
+      patch.public_key = updates.public_key;
     }
 
     if (Object.keys(patch).length > 0) {

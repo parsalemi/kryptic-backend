@@ -24,6 +24,10 @@ const updateProfileValidation = [
     .isString()
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters'),
+  body('public_key')
+    .optional()
+    .isString()
+    .withMessage('Public key must be a PEM string'),
 ];
 
 /**

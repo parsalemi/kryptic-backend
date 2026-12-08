@@ -139,10 +139,20 @@ export function initSockets(io: Server): void {
       ) => {
         const readerId = socket.userId as string;
         try {
-          await messageService.markMessageAsRead({
+          const message = await messageService.markMessageAsRead({
             messageId: payload.messageId,
             readerId,
           });
+
+          // Tell the sender that their message was read (live read receipts).
+          io.to(`user:${message.sender_id}`).emit('message_read', {
+            messageId: message.id,
+            readerId,
+            readAt: message.read_at
+              ? new Date(message.read_at).toISOString()
+              : new Date().toISOString(),
+          });
+
           callback?.({ ok: true });
         } catch (error) {
           console.error('[socket] mark_read error:', error);

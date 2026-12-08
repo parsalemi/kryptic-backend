@@ -32,7 +32,7 @@ function updateStatus(
 
 function updateProfile(
   userId: string,
-  updates: Partial<Pick<User, 'username' | 'email' | 'password'>>,
+  updates: Partial<Pick<User, 'username' | 'email' | 'password' | 'public_key'>>,
 ): Promise<number> {
   return knex('users')
     .where('id', userId)
