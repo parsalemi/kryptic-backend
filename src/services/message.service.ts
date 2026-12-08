@@ -46,7 +46,7 @@ export class MessageService {
       ...(dto.media_enc_key !== undefined && { media_enc_key: dto.media_enc_key }),
     });
 
-    const messageId = created[0];
+    const messageId = created[0]?.id;
     if (!messageId) {
       throw new Error('Failed to create message');
     }
@@ -70,6 +70,29 @@ export class MessageService {
     offset = 0,
   ): Promise<Message[]> {
     return messageDB.getMessagesBetweenUsers(userId1, userId2, { limit, offset });
+  }
+
+  /**
+   * Latest message per conversation for a user. Used by the conversation list.
+   * Bounded scan (most recent 200 messages) reduced in memory so no raw SQL is
+   * needed; the result is the newest message for each counterpart.
+   */
+  async getConversations(userId: string): Promise<Message[]> {
+    const messages = await messageDB.getRecentMessagesForUser(userId, 200);
+    const seen = new Set<string>();
+    const conversations: Message[] = [];
+
+    for (const message of messages) {
+      const otherId =
+        message.sender_id === userId ? message.receiver_id : message.sender_id;
+      if (seen.has(otherId)) {
+        continue;
+      }
+      seen.add(otherId);
+      conversations.push(message);
+    }
+
+    return conversations;
   }
 
   /**

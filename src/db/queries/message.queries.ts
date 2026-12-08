@@ -34,6 +34,21 @@ function getMessagesBetweenUsers(
 }
 
 /**
+ * Most recent messages involving a user (either as sender or receiver).
+ * Used to build the conversation list: the service keeps the newest message
+ * per counterpart. Bounded by `limit` so the query stays cheap.
+ */
+function getRecentMessagesForUser(userId: string, limit = 200): Promise<Message[]> {
+  return knex('messages')
+    .where('is_deleted', false)
+    .where(function () {
+      this.where('sender_id', userId).orWhere('receiver_id', userId);
+    })
+    .orderBy('created_at', 'desc')
+    .limit(limit);
+}
+
+/**
  * Indexed lookup on (receiver_id, is_read) composite index.
  * Fetches unread (and not deleted) messages for a user.
  */
@@ -93,15 +108,20 @@ function softDeleteMessage(messageId: string): Promise<number> {
 }
 
 /**
- * Insert a new message record.
+ * Insert a new message record and return its generated id.
+ *
+ * PostgreSQL only returns inserted rows when RETURNING is requested, so the
+ * `.returning('id')` call is required — without it `created[0]` is undefined
+ * and sending fails with "Failed to create message".
  */
-function createMessage(message: MessageCreateDTO): Promise<string[]> {
-  return knex('messages').insert(message);
+function createMessage(message: MessageCreateDTO): Promise<Array<{ id: string }>> {
+  return knex('messages').insert(message).returning('id');
 }
 
 export default {
   getMessageById,
   getMessagesBetweenUsers,
+  getRecentMessagesForUser,
   getUnreadMessages,
   markMessageAsRead,
   cleanOldMessages,

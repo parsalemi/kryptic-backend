@@ -1,6 +1,9 @@
 import { Server, Socket } from 'socket.io';
 import { JWTService } from '../configs/jwt.js';
 import { messageService } from '../services/message.service.js';
+import { userService } from '../services/user.service.js';
+
+type UserStatus = 'online' | 'offline' | 'busy' | 'away';
 
 export interface AuthenticatedSocket extends Socket {
   userId?: string;
@@ -9,6 +12,19 @@ export interface AuthenticatedSocket extends Socket {
     email: string;
     username: string;
   };
+}
+
+/**
+ * Persist a user's presence and notify every connected client so open
+ * conversation views can update the status indicator in real time.
+ */
+async function setPresence(io: Server, userId: string, status: UserStatus): Promise<void> {
+  try {
+    await userService.updateStatus(userId, status);
+  } catch (error) {
+    console.error(`[socket] failed to update presence for ${userId}:`, error);
+  }
+  io.emit('presence_update', { userId, status });
 }
 
 /**
@@ -49,6 +65,9 @@ export function initSockets(io: Server): void {
 
     // Join a personal room for direct notifications
     socket.join(`user:${userId}`);
+
+    // Mark the user online as soon as their socket connects.
+    void setPresence(io, userId, 'online');
 
     // ------------------------------------------------------------------
     // Message events
@@ -159,8 +178,15 @@ export function initSockets(io: Server): void {
       },
     );
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', async () => {
       console.log(`[socket] user disconnected: ${userId} (socket: ${socket.id})`);
+
+      // Only mark the user offline when they have no other open sockets
+      // (multiple tabs / devices keep them online).
+      const remaining = await io.in(`user:${userId}`).fetchSockets();
+      if (remaining.length === 0) {
+        void setPresence(io, userId, 'offline');
+      }
     });
   });
 }

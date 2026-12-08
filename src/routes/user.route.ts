@@ -12,6 +12,20 @@ const updateStatusValidation = [
     .withMessage('Status must be online, offline, busy, or away'),
 ];
 
+const updateProfileValidation = [
+  body('username')
+    .optional()
+    .isString()
+    .isLength({ min: 3, max: 50 })
+    .withMessage('Username must be 3-50 characters'),
+  body('email').optional().isEmail().withMessage('Valid email required'),
+  body('password')
+    .optional()
+    .isString()
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters'),
+];
+
 /**
  * Get the authenticated user's profile (protected).
  */
@@ -19,6 +33,18 @@ router.get(
   '/me',
   authMiddleware.authenticate.bind(authMiddleware),
   userController.getProfile.bind(userController),
+);
+
+/**
+ * Update the authenticated user's profile (protected).
+ * Must be registered before `/:userId`.
+ */
+router.put(
+  '/me',
+  authMiddleware.authenticate.bind(authMiddleware),
+  updateProfileValidation,
+  validationMiddleware.validate(updateProfileValidation),
+  userController.updateProfile.bind(userController),
 );
 
 /**

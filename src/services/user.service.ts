@@ -1,6 +1,15 @@
 import { User, UserCreateDTO } from '../models/user.model.js';
 import userDB from '../db/queries/user.queries.js';
 import { generateId, omit } from '../utils/helpers.js';
+import bcrypt from 'bcryptjs';
+
+const SALT_ROUNDS = 10;
+
+export interface ProfileUpdateDTO {
+  username?: string;
+  email?: string;
+  password?: string;
+}
 
 export class UserService {
   /**
@@ -60,6 +69,48 @@ export class UserService {
       throw new Error('User not found');
     }
     await userDB.updateStatus(user, status);
+  }
+
+  /**
+   * Update the authenticated user's own profile.
+   * Username and email must remain unique; password is hashed when supplied.
+   */
+  async updateProfile(
+    userId: string,
+    updates: ProfileUpdateDTO,
+  ): Promise<Omit<User, 'password'> | null> {
+    const user = await userDB.getUserById(userId);
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    const patch: Partial<Pick<User, 'username' | 'email' | 'password'>> = {};
+
+    if (updates.username && updates.username !== user.username) {
+      const existing = await userDB.getUserByUsername(updates.username);
+      if (existing && existing.id !== userId) {
+        throw new Error('Username already taken');
+      }
+      patch.username = updates.username;
+    }
+
+    if (updates.email && updates.email !== user.email) {
+      const existing = await userDB.getUserByEmail(updates.email);
+      if (existing && existing.id !== userId) {
+        throw new Error('User with this email already exists');
+      }
+      patch.email = updates.email;
+    }
+
+    if (updates.password) {
+      patch.password = await bcrypt.hash(updates.password, SALT_ROUNDS);
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await userDB.updateProfile(userId, patch);
+    }
+
+    return this.getUserProfile(userId);
   }
 
   /**

@@ -119,6 +119,43 @@ export class UserController {
   }
 
   /**
+   * PUT /users/me
+   * Body: { username?, email?, password? }
+   * Update the authenticated user's own profile.
+   */
+  async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = (req as any).user?.userId;
+      if (!userId) {
+        res.status(401).json({ message: 'Unauthorized' });
+        return;
+      }
+
+      const { username, email, password } = req.body;
+      const user = await this.userService.updateProfile(userId, {
+        username,
+        email,
+        password,
+      });
+      if (!user) {
+        res.status(404).json({ message: 'User not found' });
+        return;
+      }
+
+      res.status(200).json({ user });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.message.includes('already taken') || error.message.includes('already exists'))
+      ) {
+        res.status(409).json({ message: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+
+  /**
    * POST /users/status
    * Body: { status: 'online' | 'offline' | 'busy' | 'away' }
    */

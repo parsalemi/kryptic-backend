@@ -30,10 +30,23 @@ function updateStatus(
     });
 }
 
+function updateProfile(
+  userId: string,
+  updates: Partial<Pick<User, 'username' | 'email' | 'password'>>,
+): Promise<number> {
+  return knex('users')
+    .where('id', userId)
+    .update({
+      ...updates,
+      updated_at: knex.fn.now(),
+    });
+}
+
 export default {
   getUserById,
   getUserByEmail,
   getUserByUsername,
   registerUser,
   updateStatus,
+  updateProfile,
 };

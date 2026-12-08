@@ -94,6 +94,25 @@ export class MessageController {
   }
 
   /**
+   * GET /messages/conversations
+   * Latest message per conversation for the authenticated user.
+   */
+  async getConversations(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = (req as any).user?.userId;
+      if (!userId) {
+        res.status(401).json({ message: 'Unauthorized' });
+        return;
+      }
+
+      const messages = await this.messageService.getConversations(userId);
+      res.status(200).json({ messages });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /messages/unread
    */
   async getUnreadMessages(req: Request, res: Response, next: NextFunction): Promise<void> {

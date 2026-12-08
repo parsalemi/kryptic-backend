@@ -27,6 +27,17 @@ router.post(
 );
 
 /**
+ * Latest message per conversation (protected).
+ * Must be registered before `/:userId` so "conversations" is not treated as a
+ * user id.
+ */
+router.get(
+  '/conversations',
+  authMiddleware.authenticate.bind(authMiddleware),
+  messageController.getConversations.bind(messageController),
+);
+
+/**
  * Get unread messages for the authenticated user (protected).
  */
 router.get(
