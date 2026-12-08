@@ -10,14 +10,14 @@ const development: Knex = {
   client: 'postgresql',
   connection: {
     host: process.env['DB_HOST']!,
-    port: parseInt(process.env['DB_PORT']!),
+    port: parseInt(process.env['DB_PORT'] || '5432', 10),
     database: process.env['DB_NAME']!,
     user: process.env['DB_USER']!,
     password: process.env['DB_PASSWORD']!
   },
   pool: {
-    min: parseInt(process.env['DB_POOL_MIN']!),
-    max: parseInt(process.env['DB_POOL_MAX']!),
+    min: parseInt(process.env['DB_POOL_MIN'] || '2', 10),
+    max: parseInt(process.env['DB_POOL_MAX'] || '10', 10),
   },
   migrations: {
     directory: './src/db/migrations',
@@ -32,21 +32,22 @@ const production: Knex = {
   client: 'postgresql',
   connection: {
     host: process.env['DB_HOST']!,
-    port: parseInt(process.env['DB_PORT']!),
+    port: parseInt(process.env['DB_PORT'] || '5432', 10),
     database: process.env['DB_NAME']!,
     user: process.env['DB_USER']!,
     password: process.env['DB_PASSWORD']!,
   },
   pool: {
-    min: parseInt(process.env['DB_POOL_MIN']!),
-    max: parseInt(process.env['DB_POOL_MAX']!),
+    min: parseInt(process.env['DB_POOL_MIN'] || '2', 10),
+    max: parseInt(process.env['DB_POOL_MAX'] || '10', 10),
   },
+  // tsc compiles with rootDir "./", so src/** becomes dist/src/**.
   migrations: {
-    directory: './dist/db/migrations',
+    directory: './dist/src/db/migrations',
     tableName: 'knex_migrations',
   },
   seeds: {
-    directory: './dist/db/seeds'
+    directory: './dist/src/db/seeds'
   }
 }
 

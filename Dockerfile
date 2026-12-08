@@ -1,5 +1,5 @@
 # Build stage
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -12,11 +12,11 @@ RUN npm ci
 # Copy source code
 COPY . .
 
-# Build TypeScript (compiles src/**/*.ts and knexfile.ts to dist/)
+# Build TypeScript (compiles src/**/*.ts to dist/src and knexfile.ts to dist/)
 RUN npm run build
 
 # Production stage
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
@@ -24,11 +24,15 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-# Copy built files from builder
+# Copy built files from builder (dist/src/app.js, dist/src/db/migrations, ...)
 COPY --from=builder /app/dist ./dist
+# Knex CLI discovers this at /app/knexfile.js and resolves migration paths
+# relative to /app.
 COPY --from=builder /app/dist/knexfile.js ./knexfile.js
-COPY --from=builder /app/dist/db/migrations ./dist/db/migrations
-COPY --from=builder /app/dist/db/seeds ./dist/db/seeds
+
+# Entrypoint applies migrations before starting the server
+COPY docker-entrypoint.sh ./
+RUN chmod +x docker-entrypoint.sh
 
 # Create uploads directory
 RUN mkdir -p uploads/messages uploads/profile
@@ -41,4 +45,4 @@ ENV PORT=3000
 EXPOSE 3000
 
 # Start application
-CMD ["node", "dist/app.js"]
+CMD ["./docker-entrypoint.sh"]

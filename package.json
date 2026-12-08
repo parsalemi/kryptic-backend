@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "cross-env NODE_ENV=development tsx watch src/app.ts",
-    "start": "cross-env NODE_ENV=production node dist/app.js",
+    "start": "cross-env NODE_ENV=production node dist/src/app.js",
     "migrate": "knex migrate:latest",
     "migrate:rollback": "knex migrate:rollback",
     "seed": "knex seed:run",
