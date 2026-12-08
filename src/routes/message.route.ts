@@ -10,6 +10,7 @@ const sendMessageValidation = [
   body('receiverId').isString().notEmpty().withMessage('receiverId is required'),
   body('content').isString().notEmpty().withMessage('content is required'),
   body('sessionKey').isString().notEmpty().withMessage('sessionKey is required'),
+  body('senderKey').optional().isString().withMessage('senderKey must be a string'),
   body('iv').isString().notEmpty().withMessage('iv is required'),
   body('authTag').isString().notEmpty().withMessage('authTag is required'),
 ];

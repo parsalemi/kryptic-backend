@@ -38,6 +38,7 @@ export class MessageService {
       receiver_id: receiverId,
       content: dto.content,
       session_key: dto.session_key,
+      ...(dto.sender_key !== undefined && { sender_key: dto.sender_key }),
       iv: dto.iv,
       auth_tag: dto.auth_tag,
       ...(dto.media_id !== undefined && { media_id: dto.media_id }),

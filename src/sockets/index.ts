@@ -89,6 +89,7 @@ export function initSockets(io: Server): void {
           receiverId: string;
           content: string;
           sessionKey: string;
+          senderKey?: string;
           iv: string;
           authTag: string;
         },
@@ -100,6 +101,7 @@ export function initSockets(io: Server): void {
             receiver_id: payload.receiverId,
             content: payload.content,
             session_key: payload.sessionKey,
+            ...(payload.senderKey !== undefined && { sender_key: payload.senderKey }),
             iv: payload.iv,
             auth_tag: payload.authTag,
           });

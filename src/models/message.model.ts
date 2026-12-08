@@ -4,6 +4,7 @@ export interface Message {
   receiver_id: string;
   content: string;
   session_key: string;
+  sender_key?: string | null;
   iv: string;
   auth_tag: string;
   media_id?: string;
@@ -25,6 +26,7 @@ export interface MessageCreateDTO {
   receiver_id: string;
   content: string;
   session_key: string;
+  sender_key?: string;
   iv: string;
   auth_tag: string;
   media_id?: string;
