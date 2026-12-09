@@ -34,8 +34,8 @@ COPY --from=builder /app/dist/knexfile.js ./knexfile.js
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh
 
-# Create uploads directory
-RUN mkdir -p uploads/messages uploads/profile
+# Create uploads directory (media holds client-encrypted attachment bytes)
+RUN mkdir -p uploads/media uploads/messages uploads/profile
 
 # Set environment variables
 ENV NODE_ENV=production

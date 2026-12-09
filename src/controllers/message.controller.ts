@@ -12,7 +12,7 @@ export class MessageController {
   /**
    * POST /messages
    * Body: { receiverId, content (base64 ciphertext), sessionKey (base64 RSA-encrypted),
-   *         iv (base64), authTag (base64), mediaId?, mediaType?, mediaPath?, mediaEncKey? }
+   *         iv (base64), authTag (base64), mediaId?, mediaType? }
    */
   async sendMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -31,8 +31,6 @@ export class MessageController {
         authTag,
         mediaId,
         mediaType,
-        mediaPath,
-        mediaEncKey,
       } = req.body;
 
       if (!receiverId || !content || !sessionKey || !iv || !authTag) {
@@ -49,10 +47,8 @@ export class MessageController {
         ...(senderKey !== undefined && { sender_key: senderKey }),
         iv,
         auth_tag: authTag,
-        media_id: mediaId,
-        media_type: mediaType,
-        media_path: mediaPath,
-        media_enc_key: mediaEncKey,
+        ...(mediaId !== undefined && { media_id: mediaId }),
+        ...(mediaType !== undefined && { media_type: mediaType }),
       });
 
       res.status(201).json({ message });

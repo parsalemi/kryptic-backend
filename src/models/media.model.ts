@@ -1,42 +1,15 @@
-export interface Media {
+export type MediaType = 'image' | 'video' | 'audio';
+
+/** Result returned by POST /api/media after the encrypted file is stored. */
+export interface MediaUploadResult {
   id: string;
-  message_id: string;
-  uploader_id: string;
-  file_name: string;
-  file_path: string;
-  file_type: 'image' | 'video' | 'audio';
-  file_size: number;
-  mime_type: string;
-  enc_key: string;
-  iv: string;
-  auth_tag: string;
-  is_deleted: boolean;
-  deleted_at?: Date;
-  created_at: Date;
-  updated_at: Date;
+  type: MediaType;
+  size: number;
 }
 
-export interface MediaCreateDTO {
-  message_id: string;
-  uploader_id: string;
-  file_name: string;
-  file_path: string;
-  file_type: 'image' | 'video' | 'audio';
-  file_size: number;
-  mime_type: string;
-  enc_key: string;
-  iv: string;
-  auth_tag: string;
-}
-
-export interface MediaUploadResponse {
-  mediaId: string;
-  fileName: string;
-  filePath: string;
-  fileType: 'image' | 'video' | 'audio';
-  fileSize: number;
-  mimeType: string;
-  encKey: string;
-  iv: string;
-  authTag: string;
+/** A media file resolved for a message send. */
+export interface ClaimedMedia {
+  id: string;
+  type: MediaType;
+  relativePath: string;
 }
