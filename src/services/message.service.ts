@@ -2,12 +2,15 @@ import { EncryptionService } from '../encryption.service.js';
 import { Message, MessageCreateDTO, MessageMarkReadDTO } from '../models/message.model.js';
 import messageDB from '../db/queries/message.queries.js';
 import userDB from '../db/queries/user.queries.js';
+import { MediaService } from './media.service.js';
 
 export class MessageService {
   private readonly encryption: EncryptionService;
+  private readonly media: MediaService;
 
   constructor() {
     this.encryption = new EncryptionService();
+    this.media = new MediaService();
   }
 
   /**
@@ -33,6 +36,13 @@ export class MessageService {
       throw new Error('Recipient has no public key');
     }
 
+    // Only the uploader can attach a file, and the path is built by the server
+    // from the authenticated sender id — never trusted from the client.
+    const claimedMedia =
+      dto.media_id !== undefined
+        ? this.media.claimOwned(senderId, dto.media_id, dto.media_type)
+        : undefined;
+
     const created = await messageDB.createMessage({
       sender_id: senderId,
       receiver_id: receiverId,
@@ -41,10 +51,11 @@ export class MessageService {
       ...(dto.sender_key !== undefined && { sender_key: dto.sender_key }),
       iv: dto.iv,
       auth_tag: dto.auth_tag,
-      ...(dto.media_id !== undefined && { media_id: dto.media_id }),
-      ...(dto.media_type !== undefined && { media_type: dto.media_type }),
-      ...(dto.media_path !== undefined && { media_path: dto.media_path }),
-      ...(dto.media_enc_key !== undefined && { media_enc_key: dto.media_enc_key }),
+      ...(claimedMedia !== undefined && {
+        media_id: claimedMedia.id,
+        media_type: claimedMedia.type,
+        media_path: claimedMedia.relativePath,
+      }),
     });
 
     const messageId = created[0]?.id;
@@ -136,7 +147,12 @@ export class MessageService {
    * Call this periodically (e.g. via a cron job) to purge old messages.
    */
   async deleteReadMessagesOlderThan30Minutes(): Promise<number> {
-    return messageDB.cleanOldMessages();
+    // Capture media paths before the rows are soft-deleted, then remove the
+    // encrypted files so expired conversations do not leave attachments behind.
+    const mediaPaths = await messageDB.getExpiredMediaPaths();
+    const deletedCount = await messageDB.cleanOldMessages();
+    await this.deleteMediaFiles(mediaPaths);
+    return deletedCount;
   }
 
   /**
@@ -152,6 +168,21 @@ export class MessageService {
     }
 
     await messageDB.softDeleteMessage(messageId);
+    await this.deleteMediaFiles([message.media_path]);
+  }
+
+  private async deleteMediaFiles(
+    mediaPaths: Array<string | null | undefined>,
+  ): Promise<void> {
+    await Promise.all(
+      mediaPaths.map(async (mediaPath) => {
+        try {
+          await this.media.deleteFile(mediaPath);
+        } catch (error) {
+          console.error('[media] failed to delete file:', error);
+        }
+      }),
+    );
   }
 
   /**

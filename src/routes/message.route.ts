@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { body } from 'express-validator';
+import { MEDIA } from '../configs/media.js';
 import { messageController } from '../controllers/message.controller.js';
 import { authMiddleware } from '../middlewares/auth.middelware.js';
 import { validationMiddleware } from '../middlewares/validation.middleware.js';
@@ -13,11 +14,19 @@ const sendMessageValidation = [
   body('senderKey').optional().isString().withMessage('senderKey must be a string'),
   body('iv').isString().notEmpty().withMessage('iv is required'),
   body('authTag').isString().notEmpty().withMessage('authTag is required'),
+  body('mediaId')
+    .optional()
+    .isUUID()
+    .withMessage('mediaId must be a valid UUID'),
+  body('mediaType')
+    .optional()
+    .isIn([...MEDIA.TYPES])
+    .withMessage('mediaType must be image, video or audio'),
 ];
 
 /**
  * Send a hybrid-encrypted message (protected).
- * Body: { receiverId, content, sessionKey, iv, authTag, mediaId?, mediaType?, mediaPath?, mediaEncKey? }
+ * Body: { receiverId, content, sessionKey, iv, authTag, mediaId?, mediaType? }
  */
 router.post(
   '/',

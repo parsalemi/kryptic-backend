@@ -92,6 +92,8 @@ export function initSockets(io: Server): void {
           senderKey?: string;
           iv: string;
           authTag: string;
+          mediaId?: string;
+          mediaType?: 'image' | 'video' | 'audio';
         },
         callback?: (result: { ok: boolean; messageId?: string; error?: string }) => void,
       ) => {
@@ -104,6 +106,8 @@ export function initSockets(io: Server): void {
             ...(payload.senderKey !== undefined && { sender_key: payload.senderKey }),
             iv: payload.iv,
             auth_tag: payload.authTag,
+            ...(payload.mediaId !== undefined && { media_id: payload.mediaId }),
+            ...(payload.mediaType !== undefined && { media_type: payload.mediaType }),
           });
 
           const room = [senderId, payload.receiverId].sort().join(':');

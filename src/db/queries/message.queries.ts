@@ -11,6 +11,17 @@ function getMessageById(messageId: string): Promise<Message | undefined> {
 }
 
 /**
+ * O(1) lookup once the (media_id) index migration has run.
+ * Used to authorize media downloads and to delete files with their message.
+ */
+function getMessageByMediaId(mediaId: string): Promise<Message | undefined> {
+  return knex('messages')
+    .where('media_id', mediaId)
+    .where('is_deleted', false)
+    .first();
+}
+
+/**
  * Indexed lookup on (sender_id, receiver_id) composite index.
  * Fetches the most recent messages between two users.
  */
@@ -94,6 +105,25 @@ function cleanOldMessages(): Promise<number> {
 }
 
 /**
+ * Media paths belonging to messages the cleanup job is about to soft-delete.
+ * Collected before the update so the files can be unlinked afterwards.
+ */
+function getExpiredMediaPaths(): Promise<string[]> {
+  const cutoff = new Date(Date.now() - MESSAGE_DELETE_AFTER_MINUTES * 60 * 1000);
+  return knex('messages')
+    .select('media_path')
+    .where('is_read', true)
+    .where('read_at', '<', cutoff)
+    .where('is_deleted', false)
+    .whereNotNull('media_path')
+    .then((rows: Array<{ media_path: string | null }>) =>
+      rows
+        .map((row) => row.media_path)
+        .filter((mediaPath): mediaPath is string => !!mediaPath),
+    );
+}
+
+/**
  * O(1): soft-delete a single message by id.
  */
 function softDeleteMessage(messageId: string): Promise<number> {
@@ -120,11 +150,13 @@ function createMessage(message: MessageCreateDTO): Promise<Array<{ id: string }>
 
 export default {
   getMessageById,
+  getMessageByMediaId,
   getMessagesBetweenUsers,
   getRecentMessagesForUser,
   getUnreadMessages,
   markMessageAsRead,
   cleanOldMessages,
+  getExpiredMediaPaths,
   softDeleteMessage,
   createMessage,
 };

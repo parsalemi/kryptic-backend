@@ -37,7 +37,9 @@ app.use(morgan('dev'));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-app.use('/uploads', express.static('uploads'));
+// Only profile assets are public. Encrypted message media lives under
+// uploads/media and is streamed through the authenticated /api/media route.
+app.use('/uploads/profile', express.static('uploads/profile'));
 
 // API Routes — all under /api prefix
 app.use('/api/auth', authRoute);

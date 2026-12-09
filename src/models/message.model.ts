@@ -1,3 +1,5 @@
+import type { MediaType } from './media.model.js';
+
 export interface Message {
   id: string;
   sender_id: string;
@@ -7,10 +9,10 @@ export interface Message {
   sender_key?: string | null;
   iv: string;
   auth_tag: string;
-  media_id?: string;
-  media_type?: 'image' | 'video' | 'audio';
-  media_path?: string;
-  media_enc_key?: string;
+  media_id?: string | null;
+  media_type?: MediaType | null;
+  media_path?: string | null;
+  media_enc_key?: string | null;
   is_read: boolean;
   read_at?: Date;
   is_delivered: boolean;
@@ -30,9 +32,8 @@ export interface MessageCreateDTO {
   iv: string;
   auth_tag: string;
   media_id?: string;
-  media_type?: 'image' | 'video' | 'audio';
+  media_type?: MediaType;
   media_path?: string;
-  media_enc_key?: string;
 }
 
 export interface MessageMarkReadDTO {
