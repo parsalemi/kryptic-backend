@@ -12,12 +12,12 @@
     "seed": "knex seed:run",
     "docker:build": "docker build -t kryptic-backend .",
     "docker:run": "docker run -p 3000:3000 kryptic-backend",
-    "docker:up": "docker-compose up -d --build",
-    "docker:down": "docker-compose down",
-    "docker:clean": "docker volume prune -f",
-    "docker:up:prod": "docker compose up -d --build",
-    "docker:down:prod": "docker compose down",
-    "docker:clean:prod": "docker compose down -v"
+    "docker:up": "docker compose -f ../docker-compose.yml up -d --build",
+    "docker:down": "docker compose -f ../docker-compose.yml down",
+    "docker:clean": "docker compose -f ../docker-compose.yml down -v",
+    "docker:up:prod": "npm run docker:up",
+    "docker:down:prod": "npm run docker:down",
+    "docker:clean:prod": "npm run docker:clean"
   },
   "nodemonConfig": {
     "delay": 0
