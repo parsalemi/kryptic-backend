@@ -55,7 +55,11 @@ export class AuthService {
   };
 
   async login(data: UserLoginDTO, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
-    const user = await userDB.getUserByEmail(data.email);
+    const identifier = data.identifier.trim();
+    // Anything containing "@" is treated as an email; otherwise as a username.
+    const user = identifier.includes('@')
+      ? await userDB.getUserByEmail(identifier)
+      : await userDB.getUserByUsername(identifier);
     if(!user) {
       throw new Error('Invalid credentials');
     }
