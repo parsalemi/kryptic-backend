@@ -52,10 +52,10 @@ export class AuthController {
         return;
       }
 
-      const { email, password, two_factor_code } = req.body;
+      const { identifier, password, two_factor_code } = req.body;
 
       const data: UserLoginDTO = {
-        email, password, two_factor_code
+        identifier, password, two_factor_code
       };
 
       const ipAddress = req.ip || req.socket.remoteAddress || '';
@@ -150,7 +150,12 @@ export const registerValidation = [
 ];
 
 export const loginValidation = [
-  body('email').isEmail().withMessage('Valid email required'),
+  body('identifier')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('Email or username is required')
+    .isLength({ max: 255 }),
   body('password').isString().withMessage('Password required'),
   body('two_factor_code').optional().isString().isLength({ min: 6, max: 6 }).withMessage('2FA must be 6 digits')
 ];

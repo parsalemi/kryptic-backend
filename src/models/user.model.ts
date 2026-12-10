@@ -21,7 +21,8 @@ export interface UserCreateDTO {
 }
 
 export interface UserLoginDTO {
-  email: string;
+  /** Email address or username; the backend detects which one it is. */
+  identifier: string;
   password: string;
   two_factor_code?: string;
 }
