@@ -1,20 +1,43 @@
-import { TokenResponse } from "../configs/jwt.js";
-import { User } from "./user.model.js";
+import { TokenResponse } from '../configs/jwt.js';
+import { AuthUserDTO } from './user.model.js';
 
-export interface TwoFactorAuth {
-  id: string;
-  user_id: string;
+/** Everything the client needs to enrol an authenticator app. */
+export interface TwoFactorSetup {
+  /** Base32 secret, also embedded in `otpauthUrl`. */
   secret: string;
-  backup_codes?: string;
-  is_verified: boolean;
-  verfied_at?: Date;
-  created_at: Date;
-  updated_at: Date;
+  otpauthUrl: string;
+  /** PNG data URL of the `otpauth://` QR code. */
+  qrDataUrl: string;
 }
 
-export interface AuthResponse {
-  user: Omit<User, 'password' | 'created_at' | 'updated_at' | 'last_seen_at'>;
+/** Password accepted, but a TOTP code is still required. */
+export interface TwoFactorChallengeResponse {
+  requires_2fa: true;
+  challengeToken: string;
+}
+
+/** Password accepted for an account that has not finished 2FA enrolment. */
+export interface TwoFactorSetupChallengeResponse {
+  requires_2fa_setup: true;
+  challengeToken: string;
+  two_factor: TwoFactorSetup;
+  user: AuthUserDTO;
+}
+
+/** Fully authenticated. */
+export interface AuthenticatedResponse {
+  user: AuthUserDTO;
   tokens: TokenResponse;
-  requires_2fa?: boolean; 
-  two_factor_session_id?: string;
+}
+
+export type LoginResponse =
+  | AuthenticatedResponse
+  | TwoFactorChallengeResponse
+  | TwoFactorSetupChallengeResponse;
+
+/** Registration always hands back the enrolment material for the first login. */
+export interface RegisterResponse {
+  challengeToken: string;
+  two_factor: TwoFactorSetup;
+  user: AuthUserDTO;
 }

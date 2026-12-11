@@ -9,7 +9,6 @@ export interface AuthenticatedSocket extends Socket {
   userId?: string;
   user?: {
     userId: string;
-    email: string;
     username: string;
   };
 }
@@ -43,7 +42,6 @@ function authenticate(socket: AuthenticatedSocket, next: (err?: Error) => void):
     socket.userId = payload.userId;
     socket.user = {
       userId: payload.userId,
-      email: payload.email,
       username: payload.username,
     };
 

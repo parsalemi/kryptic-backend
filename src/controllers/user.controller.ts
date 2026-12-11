@@ -120,7 +120,7 @@ export class UserController {
 
   /**
    * PUT /users/me
-   * Body: { username?, email?, password? }
+   * Body: { username?, password?, public_key? }
    * Update the authenticated user's own profile.
    */
   async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -131,10 +131,9 @@ export class UserController {
         return;
       }
 
-      const { username, email, password, public_key } = req.body;
+      const { username, password, public_key } = req.body;
       const user = await this.userService.updateProfile(userId, {
         username,
-        email,
         password,
         public_key,
       });

@@ -18,7 +18,6 @@ const updateProfileValidation = [
     .isString()
     .isLength({ min: 3, max: 50 })
     .withMessage('Username must be 3-50 characters'),
-  body('email').optional().isEmail().withMessage('Valid email required'),
   body('password')
     .optional()
     .isString()

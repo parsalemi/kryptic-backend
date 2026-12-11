@@ -1,35 +1,37 @@
-import bcrypt from "bcryptjs";
-import { v4 as uuidv4 } from "uuid";
+import bcrypt from 'bcryptjs';
+import { v4 as uuidv4 } from 'uuid';
 import jwt from 'jsonwebtoken';
-import { JWTService, TokenPayload } from "../configs/jwt.js";
-import { UserLoginDTO, UserCreateDTO, User } from "../models/user.model.js";
-import { AuthResponse } from "../models/auth.model.js";
-import userDB from "../db/queries/user.queries.js";
-import sessionDB from "../db/queries/session.queries.js";
+import { JWTService, TokenPayload } from '../configs/jwt.js';
+import { UserLoginDTO, UserCreateDTO, User, AuthUserDTO } from '../models/user.model.js';
+import {
+  AuthenticatedResponse,
+  LoginResponse,
+  RegisterResponse,
+} from '../models/auth.model.js';
+import userDB from '../db/queries/user.queries.js';
+import sessionDB from '../db/queries/session.queries.js';
+import { twoFactorService } from './two-factor.service.js';
 
 export class AuthService {
   private readonly SALT_ROUNDS = 12;
 
-  async register(data: UserCreateDTO): Promise<Omit<AuthResponse, 'tokens'>> {
-    const existingUser = await userDB.getUserByEmail(data.email);
-    if(existingUser) {
-      throw new Error('User with this email already exists');
-    }
-
+  async register(data: UserCreateDTO): Promise<RegisterResponse> {
     const existingUsername = await userDB.getUserByUsername(data.username);
-    if(existingUsername) {
+    if (existingUsername) {
       throw new Error('Username already taken');
     }
 
     const passwordHash = await bcrypt.hash(data.password, this.SALT_ROUNDS);
+    const setup = await twoFactorService.generateSetup(data.username);
     const userId = uuidv4();
 
     await userDB.registerUser({
       id: userId,
       username: data.username,
-      email: data.email,
       password: passwordHash,
       public_key: data.public_key,
+      two_factor_enabled: false,
+      two_factor_secret: setup.secret,
       status: 'online',
       last_seen_at: new Date(),
       created_at: new Date(),
@@ -42,24 +44,18 @@ export class AuthService {
     }
 
     return {
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        public_key: user.public_key,
-        avatar_url: user.avatar_url || '',
-        status: user.status,
-        two_factor_enabled: user.two_factor_enabled || false,
-      }
-    }
+      user: this.toAuthUser(user),
+      two_factor: setup,
+      challengeToken: JWTService.generateTwoFactorToken(user.id, '2fa-setup'),
+    };
   };
 
-  async login(data: UserLoginDTO, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
-    const identifier = data.identifier.trim();
-    // Anything containing "@" is treated as an email; otherwise as a username.
-    const user = identifier.includes('@')
-      ? await userDB.getUserByEmail(identifier)
-      : await userDB.getUserByUsername(identifier);
+  /**
+   * Verify the password and either issue tokens or ask for the next step.
+   * Tokens are never issued until the TOTP code has been verified.
+   */
+  async login(data: UserLoginDTO): Promise<LoginResponse> {
+    const user = await userDB.getUserByUsername(data.username.trim());
     if(!user) {
       throw new Error('Invalid credentials');
     }
@@ -69,34 +65,96 @@ export class AuthService {
       throw new Error('Invalid credentials');
     }
 
-    if(user.two_factor_enabled) {
-      if(!data.two_factor_code) {
-        const sessionId = uuidv4();
-
-        return {
-          user: {
-            id: user.id,
-            username: user.username,
-            email: user.email,
-            public_key: user.public_key,
-            avatar_url: user.avatar_url || '',
-            status: user.status,
-            two_factor_enabled: user.two_factor_enabled,
-          },
-          tokens: {
-            accessToken: '',
-            refreshToken: '',
-            expiresIn: 0
-          },
-          requires_2fa: true,
-          two_factor_session_id: sessionId
-        }
+    if (user.two_factor_enabled) {
+      if (!user.two_factor_secret) {
+        throw new Error('Two-factor authentication is not configured for this account');
       }
+      return {
+        requires_2fa: true,
+        challengeToken: JWTService.generateTwoFactorToken(user.id, '2fa-login'),
+      };
     }
 
+    // Password is correct but enrolment was never completed. Reuse the stored
+    // secret when present so a scanned QR code stays valid; otherwise create a
+    // fresh one. This lets an abandoned registration be resumed at login.
+    const setup = user.two_factor_secret
+      ? await twoFactorService.describeSetup(user.username, user.two_factor_secret)
+      : await twoFactorService.generateSetup(user.username);
+
+    if (!user.two_factor_secret) {
+      await userDB.updateTwoFactor(user.id, {
+        two_factor_enabled: false,
+        two_factor_secret: setup.secret,
+      });
+    }
+
+    return {
+      requires_2fa_setup: true,
+      challengeToken: JWTService.generateTwoFactorToken(user.id, '2fa-setup'),
+      two_factor: setup,
+      user: this.toAuthUser(user),
+    };
+  }
+
+  /** Finish an enabled account's login with a valid authenticator code. */
+  async verifyTwoFactorLogin(
+    challengeToken: string,
+    code: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<AuthenticatedResponse> {
+    const userId = JWTService.verifyTwoFactorToken(challengeToken, '2fa-login');
+    const user = await userDB.getUserById(userId);
+    if (!user || !user.two_factor_enabled || !user.two_factor_secret) {
+      throw new Error('Two-factor authentication is not configured for this account');
+    }
+
+    if (!twoFactorService.verifyToken(code, user.two_factor_secret)) {
+      throw new Error('Invalid 2FA code');
+    }
+
+    return this.createSession(user, ipAddress, userAgent);
+  }
+
+  /** Confirm the first authenticator code and enable 2FA for the account. */
+  async enableTwoFactor(
+    challengeToken: string,
+    code: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<AuthenticatedResponse> {
+    const userId = JWTService.verifyTwoFactorToken(challengeToken, '2fa-setup');
+    const user = await userDB.getUserById(userId);
+    if (!user || !user.two_factor_secret) {
+      throw new Error('Two-factor setup has expired. Sign in again to restart it.');
+    }
+
+    if (!twoFactorService.verifyToken(code, user.two_factor_secret)) {
+      throw new Error('Invalid 2FA code');
+    }
+
+    await userDB.updateTwoFactor(user.id, {
+      two_factor_enabled: true,
+      two_factor_secret: user.two_factor_secret,
+    });
+
+    const updated = await userDB.getUserById(user.id);
+    if (!updated) {
+      throw new Error('User not found');
+    }
+
+    return this.createSession(updated, ipAddress, userAgent);
+  }
+
+  /** Issue tokens, persist the session and mark the user online. */
+  private async createSession(
+    user: User,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<AuthenticatedResponse> {
     const payload: TokenPayload = {
       userId: user.id,
-      email: user.email,
       username: user.username
     };
 
@@ -120,16 +178,19 @@ export class AuthService {
     await userDB.updateStatus(user, 'online');
 
     return {
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        public_key: user.public_key,
-        avatar_url: user.avatar_url,
-        status: 'online',
-        two_factor_enabled: user.two_factor_enabled || false,
-      },
+      user: this.toAuthUser({ ...user, status: 'online' }),
       tokens
+    };
+  }
+
+  private toAuthUser(user: User): AuthUserDTO {
+    return {
+      id: user.id,
+      username: user.username,
+      public_key: user.public_key,
+      avatar_url: user.avatar_url || '',
+      status: user.status,
+      two_factor_enabled: user.two_factor_enabled || false,
     };
   }
 
@@ -155,7 +216,6 @@ export class AuthService {
 
     const newPayload: TokenPayload = {
       userId: user.id,
-      email: user.email,
       username: user.username
     };
 
@@ -168,21 +228,11 @@ export class AuthService {
     return { accessToken: newAccessToken };
   }
 
-  async getUserProfile(userId: string): Promise<Omit<User, 'password' | 'created_at' | 'updated_at'> | null> {
+  async getUserProfile(userId: string): Promise<AuthUserDTO | null> {
     const user = await userDB.getUserById(userId);
     if (!user) {
       return null;
     }
-    return {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      public_key: user.public_key,
-      two_factor_enabled: user.two_factor_enabled || false,
-      two_factor_secret: user.two_factor_secret || null,
-      avatar_url: user.avatar_url || '',
-      status: user.status,
-      last_seen_at: user.last_seen_at
-    };
+    return this.toAuthUser(user);
   }
 }

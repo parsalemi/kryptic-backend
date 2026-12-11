@@ -1,7 +1,6 @@
 export interface User {
   id: string;
   username: string;
-  email: string;
   password: string;
   public_key: string;
   two_factor_enabled?: boolean;
@@ -15,14 +14,21 @@ export interface User {
 
 export interface UserCreateDTO {
   username: string;
-  email: string;
   password: string;
   public_key: string;
 }
 
 export interface UserLoginDTO {
-  /** Email address or username; the backend detects which one it is. */
-  identifier: string;
+  username: string;
   password: string;
-  two_factor_code?: string;
+}
+
+/** Public fields returned for an authenticated user. */
+export interface AuthUserDTO {
+  id: string;
+  username: string;
+  public_key: string;
+  avatar_url: string;
+  status: 'online' | 'offline' | 'away' | 'busy';
+  two_factor_enabled: boolean;
 }

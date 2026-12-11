@@ -1,5 +1,10 @@
 import { Router } from "express";
-import { AuthController, registerValidation, loginValidation } from "../controllers/auth.controller.js";
+import {
+  AuthController,
+  registerValidation,
+  loginValidation,
+  twoFactorValidation,
+} from "../controllers/auth.controller.js";
 import { AuthMiddleware } from "../middlewares/auth.middelware.js";
 
 const router = Router();
@@ -16,6 +21,16 @@ router.post('/login',
   authController.login.bind(authController)
 );
 
+router.post('/2fa/verify',
+  twoFactorValidation,
+  authController.verifyTwoFactor.bind(authController)
+);
+
+router.post('/2fa/enable',
+  twoFactorValidation,
+  authController.enableTwoFactor.bind(authController)
+);
+
 router.post('/refresh',
   authController.refreshToken.bind(authController)
 );
@@ -24,7 +39,7 @@ router.post('/logout',
   authController.logout.bind(authController)
 );
 
-router.get('/me', 
+router.get('/me',
   authMiddleware.authenticate.bind(authMiddleware),
   authController.me.bind(authController)
 );
