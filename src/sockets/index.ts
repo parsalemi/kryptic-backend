@@ -2,6 +2,8 @@ import { Server, Socket } from 'socket.io';
 import { JWTService } from '../configs/jwt.js';
 import { messageService } from '../services/message.service.js';
 import { userService } from '../services/user.service.js';
+import userDB from '../db/queries/user.queries.js';
+import { authEvents } from '../events/auth.events.js';
 
 type UserStatus = 'online' | 'offline' | 'busy' | 'away';
 
@@ -28,9 +30,13 @@ async function setPresence(io: Server, userId: string, status: UserStatus): Prom
 
 /**
  * Authenticate every socket connection using the JWT access token
- * passed in the Socket.io `auth` object.
+ * passed in the Socket.io `auth` object. The token version is checked against
+ * the database so a password reset also invalidates fresh socket handshakes.
  */
-function authenticate(socket: AuthenticatedSocket, next: (err?: Error) => void): void {
+async function authenticate(
+  socket: AuthenticatedSocket,
+  next: (err?: Error) => void,
+): Promise<void> {
   try {
     const token = (socket.handshake.auth as { token?: string })?.token;
     if (!token) {
@@ -39,6 +45,12 @@ function authenticate(socket: AuthenticatedSocket, next: (err?: Error) => void):
     }
 
     const payload = JWTService.verifyAccessToken(token);
+    const user = await userDB.getUserById(payload.userId);
+    if (!user || user.token_version !== payload.tokenVersion) {
+      next(new Error('Invalid or expired access token'));
+      return;
+    }
+
     socket.userId = payload.userId;
     socket.user = {
       userId: payload.userId,
@@ -57,9 +69,31 @@ function authenticate(socket: AuthenticatedSocket, next: (err?: Error) => void):
 export function initSockets(io: Server): void {
   io.use(authenticate);
 
+  const socketsByUser = new Map<string, Set<AuthenticatedSocket>>();
+
+  // A password reset bumps the token version and revokes sessions; drop any
+  // already-open sockets for that user so they cannot keep sending messages.
+  authEvents.onCredentialsChanged((userId) => {
+    const sockets = socketsByUser.get(userId);
+    if (!sockets) {
+      return;
+    }
+    for (const socket of sockets) {
+      socket.disconnect(true);
+    }
+    socketsByUser.delete(userId);
+  });
+
   io.on('connection', (socket: AuthenticatedSocket) => {
     const userId = socket.userId as string;
     console.log(`[socket] user connected: ${userId} (socket: ${socket.id})`);
+
+    let userSockets = socketsByUser.get(userId);
+    if (!userSockets) {
+      userSockets = new Set();
+      socketsByUser.set(userId, userSockets);
+    }
+    userSockets.add(socket);
 
     // Join a personal room for direct notifications
     socket.join(`user:${userId}`);
@@ -194,6 +228,14 @@ export function initSockets(io: Server): void {
 
     socket.on('disconnect', async () => {
       console.log(`[socket] user disconnected: ${userId} (socket: ${socket.id})`);
+
+      const userSockets = socketsByUser.get(userId);
+      if (userSockets) {
+        userSockets.delete(socket);
+        if (userSockets.size === 0) {
+          socketsByUser.delete(userId);
+        }
+      }
 
       // Only mark the user offline when they have no other open sockets
       // (multiple tabs / devices keep them online).

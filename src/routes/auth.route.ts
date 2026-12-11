@@ -4,6 +4,9 @@ import {
   registerValidation,
   loginValidation,
   twoFactorValidation,
+  recoveryCodeValidation,
+  recoverVerifyValidation,
+  recoverResetValidation,
 } from "../controllers/auth.controller.js";
 import { AuthMiddleware } from "../middlewares/auth.middelware.js";
 
@@ -29,6 +32,29 @@ router.post('/2fa/verify',
 router.post('/2fa/enable',
   twoFactorValidation,
   authController.enableTwoFactor.bind(authController)
+);
+
+// Password recovery with one-time backup codes.
+router.post('/recover/verify',
+  recoverVerifyValidation,
+  authController.verifyRecoveryCode.bind(authController)
+);
+
+router.post('/recover/reset',
+  recoverResetValidation,
+  authController.resetPassword.bind(authController)
+);
+
+// Backup-code management for an authenticated account.
+router.get('/recovery-codes',
+  authMiddleware.authenticate.bind(authMiddleware),
+  authController.getRecoveryCodes.bind(authController)
+);
+
+router.post('/recovery-codes',
+  authMiddleware.authenticate.bind(authMiddleware),
+  recoveryCodeValidation,
+  authController.generateRecoveryCodes.bind(authController)
 );
 
 router.post('/refresh',
