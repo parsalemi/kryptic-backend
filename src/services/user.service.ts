@@ -123,6 +123,7 @@ export class UserService {
     await userDB.registerUser({
       id: userId,
       ...data,
+      token_version: 0,
       status: 'online',
       last_seen_at: new Date(),
       created_at: new Date(),

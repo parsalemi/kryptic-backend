@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '../services/auth.service.js';
 import { UserCreateDTO, UserLoginDTO } from '../models/user.model.js';
 import { body, validationResult } from 'express-validator';
+import type { AuthenticatedRequest } from '../middlewares/auth.middelware.js';
 
 export class AuthController {
   private authService: AuthService;
@@ -196,7 +197,7 @@ export class AuthController {
 
   async me(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const userId = (req as any).user?.userId;
+      const userId = (req as AuthenticatedRequest).user?.userId;
       if(!userId) {
         res.status(401).json({ message: 'Unauthorized '});
         return;
@@ -211,6 +212,106 @@ export class AuthController {
       res.status(200).json({ user });
 
     } catch (error) {
+      next(error);
+    }
+  }
+
+  /** GET /auth/recovery-codes — how many unused backup codes remain. */
+  async getRecoveryCodes(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = (req as AuthenticatedRequest).user?.userId;
+      if(!userId) {
+        res.status(401).json({ message: 'Unauthorized' });
+        return;
+      }
+
+      const result = await this.authService.getRecoveryCodeStatus(userId);
+      res.status(200).json(result);
+
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** POST /auth/recovery-codes — replace the set after confirming password. */
+  async generateRecoveryCodes(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const errors = validationResult(req);
+      if(!errors.isEmpty()) {
+        res.status(400).json({ errors: errors.array() });
+        return;
+      }
+
+      const userId = (req as AuthenticatedRequest).user?.userId;
+      if(!userId) {
+        res.status(401).json({ message: 'Unauthorized' });
+        return;
+      }
+
+      const { password } = req.body;
+      const result = await this.authService.regenerateRecoveryCodes(userId, password);
+      res.status(201).json(result);
+
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Invalid password') {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+      if (error instanceof Error && error.message.includes('User not found')) {
+        res.status(404).json({ message: error.message });
+        return;
+      }
+
+      next(error);
+    }
+  }
+
+  /** POST /auth/recover/verify — prove ownership with a backup code. */
+  async verifyRecoveryCode(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const errors = validationResult(req);
+      if(!errors.isEmpty()) {
+        res.status(400).json({ errors: errors.array() });
+        return;
+      }
+
+      const { username, recoveryCode } = req.body;
+      const result = await this.authService.verifyRecoveryCode(username, recoveryCode);
+      res.status(200).json(result);
+
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Invalid username or recovery code') {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+
+      next(error);
+    }
+  }
+
+  /** POST /auth/recover/reset — consume the code and set a new password. */
+  async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const errors = validationResult(req);
+      if(!errors.isEmpty()) {
+        res.status(400).json({ errors: errors.array() });
+        return;
+      }
+
+      const { resetToken, newPassword } = req.body;
+      await this.authService.resetPassword(resetToken, newPassword);
+      res.status(204).send();
+
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.message.includes('Invalid or expired reset session') ||
+          error.message.includes('Recovery code already used'))
+      ) {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+
       next(error);
     }
   }
@@ -243,4 +344,33 @@ export const twoFactorValidation = [
     .trim()
     .matches(/^\d{6}$/)
     .withMessage('Enter the 6-digit code'),
+];
+
+export const recoveryCodeValidation = [
+  body('password')
+    .isString()
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters'),
+];
+
+export const recoverVerifyValidation = [
+  body('username')
+    .isString()
+    .trim()
+    .isLength({ min: 3, max: 50 })
+    .withMessage('Username is required'),
+  body('recoveryCode')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('Recovery code is required')
+    .isLength({ max: 64 }),
+];
+
+export const recoverResetValidation = [
+  body('resetToken').isString().notEmpty().withMessage('Reset session required'),
+  body('newPassword')
+    .isString()
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters'),
 ];

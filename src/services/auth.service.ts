@@ -5,12 +5,22 @@ import { JWTService, TokenPayload } from '../configs/jwt.js';
 import { UserLoginDTO, UserCreateDTO, User, AuthUserDTO } from '../models/user.model.js';
 import {
   AuthenticatedResponse,
+  EnableTwoFactorResponse,
   LoginResponse,
+  PasswordResetChallengeResponse,
+  RecoveryCodeStatusResponse,
+  RecoveryCodesResponse,
   RegisterResponse,
 } from '../models/auth.model.js';
 import userDB from '../db/queries/user.queries.js';
 import sessionDB from '../db/queries/session.queries.js';
+import recoveryDB from '../db/queries/recovery-code.queries.js';
 import { twoFactorService } from './two-factor.service.js';
+import {
+  generateRecoveryCodes,
+  hashRecoveryCode,
+} from './recovery-code.service.js';
+import { authEvents } from '../events/auth.events.js';
 
 export class AuthService {
   private readonly SALT_ROUNDS = 12;
@@ -30,6 +40,7 @@ export class AuthService {
       username: data.username,
       password: passwordHash,
       public_key: data.public_key,
+      token_version: 0,
       two_factor_enabled: false,
       two_factor_secret: setup.secret,
       status: 'online',
@@ -117,13 +128,16 @@ export class AuthService {
     return this.createSession(user, ipAddress, userAgent);
   }
 
-  /** Confirm the first authenticator code and enable 2FA for the account. */
+  /**
+   * Confirm the first authenticator code, enable 2FA and create the first set
+   * of recovery codes. The plaintext codes are returned exactly once.
+   */
   async enableTwoFactor(
     challengeToken: string,
     code: string,
     ipAddress?: string,
     userAgent?: string,
-  ): Promise<AuthenticatedResponse> {
+  ): Promise<EnableTwoFactorResponse> {
     const userId = JWTService.verifyTwoFactorToken(challengeToken, '2fa-setup');
     const user = await userDB.getUserById(userId);
     if (!user || !user.two_factor_secret) {
@@ -144,7 +158,72 @@ export class AuthService {
       throw new Error('User not found');
     }
 
-    return this.createSession(updated, ipAddress, userAgent);
+    const recoveryCodes = await this.replaceRecoveryCodes(updated.id);
+    const session = await this.createSession(updated, ipAddress, userAgent);
+
+    return { ...session, recovery_codes: recoveryCodes };
+  }
+
+  /** Remaining backup codes for the account page. */
+  async getRecoveryCodeStatus(userId: string): Promise<RecoveryCodeStatusResponse> {
+    return { remaining: await recoveryDB.countUnused(userId) };
+  }
+
+  /**
+   * Replace every backup code after confirming the current password. Used from
+   * the account page, so a stolen session cannot mint codes on its own.
+   */
+  async regenerateRecoveryCodes(
+    userId: string,
+    password: string,
+  ): Promise<RecoveryCodesResponse> {
+    const user = await userDB.getUserById(userId);
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    const isValidPassword = await bcrypt.compare(password, user.password);
+    if (!isValidPassword) {
+      throw new Error('Invalid password');
+    }
+
+    return { recovery_codes: await this.replaceRecoveryCodes(user.id) };
+  }
+
+  /**
+   * First step of a forgotten-password reset: prove ownership with a backup
+   * code. The code is not consumed until the new password is actually saved.
+   */
+  async verifyRecoveryCode(
+    username: string,
+    recoveryCode: string,
+  ): Promise<PasswordResetChallengeResponse> {
+    const codeHash = hashRecoveryCode(recoveryCode);
+    const record = await recoveryDB.getUnusedByHash(codeHash);
+    if (!record) {
+      throw new Error('Invalid username or recovery code');
+    }
+
+    const user = await userDB.getUserById(record.user_id);
+    if (!user || user.username !== username.trim()) {
+      throw new Error('Invalid username or recovery code');
+    }
+
+    return {
+      resetToken: JWTService.generatePasswordResetToken(user.id, record.id),
+    };
+  }
+
+  /**
+   * Second step: consume the verified code, replace the password, bump the
+   * token version and revoke every session. Connected sockets are told to
+   * disconnect by the socket layer.
+   */
+  async resetPassword(resetToken: string, newPassword: string): Promise<void> {
+    const { userId, codeId } = JWTService.verifyPasswordResetToken(resetToken);
+    const passwordHash = await bcrypt.hash(newPassword, this.SALT_ROUNDS);
+    await recoveryDB.consumeAndResetPassword(userId, codeId, passwordHash);
+    authEvents.emitCredentialsChanged(userId);
   }
 
   /** Issue tokens, persist the session and mark the user online. */
@@ -155,7 +234,8 @@ export class AuthService {
   ): Promise<AuthenticatedResponse> {
     const payload: TokenPayload = {
       userId: user.id,
-      username: user.username
+      username: user.username,
+      tokenVersion: user.token_version,
     };
 
     const tokens = JWTService.generateTokens(payload);
@@ -181,6 +261,16 @@ export class AuthService {
       user: this.toAuthUser({ ...user, status: 'online' }),
       tokens
     };
+  }
+
+  /** Generate a fresh set, persist the hashes and return the plaintext codes. */
+  private async replaceRecoveryCodes(userId: string): Promise<string[]> {
+    const codes = generateRecoveryCodes();
+    await recoveryDB.replaceAll(
+      userId,
+      codes.map(({ id, code_hash }) => ({ id, code_hash })),
+    );
+    return codes.map(({ code }) => code);
   }
 
   private toAuthUser(user: User): AuthUserDTO {
@@ -214,14 +304,19 @@ export class AuthService {
       throw new Error('User not found');
     }
 
+    if (payload.tokenVersion !== user.token_version) {
+      throw new Error('Invalid or expired refresh token');
+    }
+
     const newPayload: TokenPayload = {
       userId: user.id,
-      username: user.username
+      username: user.username,
+      tokenVersion: user.token_version,
     };
 
     const newAccessToken = jwt.sign(
-      newPayload, 
-      (process.env['JWT_SECRET'] as string), 
+      newPayload,
+      (process.env['JWT_SECRET'] as string),
       { expiresIn: process.env['JWT_EXPIRES_IN'] as jwt.SignOptions['expiresIn'] || '7d'}
     );
 

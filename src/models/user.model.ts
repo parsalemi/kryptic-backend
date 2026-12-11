@@ -3,6 +3,8 @@ export interface User {
   username: string;
   password: string;
   public_key: string;
+  /** Bumped on a password reset to invalidate previously issued tokens. */
+  token_version: number;
   two_factor_enabled?: boolean;
   two_factor_secret?: string | null;
   avatar_url?: string | undefined;

@@ -17,6 +17,15 @@ const JWT_2FA_SECRET =
 
 const TWO_FACTOR_EXPIRES_IN = '10m';
 
+/**
+ * Password-reset tokens are signed with their own secret and are only valid for
+ * the single recovery code that was verified.
+ */
+const JWT_RESET_SECRET =
+  process.env['JWT_RESET_SECRET'] || `${JWT_SECRET}:password-reset`;
+
+const PASSWORD_RESET_EXPIRES_IN = '10m';
+
 export type TwoFactorPurpose = '2fa-login' | '2fa-setup';
 
 interface TwoFactorTokenPayload {
@@ -24,9 +33,22 @@ interface TwoFactorTokenPayload {
   purpose: TwoFactorPurpose;
 }
 
+interface PasswordResetTokenPayload {
+  userId: string;
+  codeId: string;
+  purpose: 'password-reset';
+}
+
 export interface TokenPayload {
   userId: string;
   username: string;
+  /** Must match `users.token_version` or the token is rejected. */
+  tokenVersion: number;
+}
+
+export interface RefreshTokenPayload {
+  userId: string;
+  tokenVersion: number;
 }
 
 export interface TokenResponse {
@@ -38,8 +60,12 @@ export interface TokenResponse {
 export class JWTService {
   static generateTokens(payload: TokenPayload): TokenResponse {
     const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN || '7d' });
+    const refreshPayload: RefreshTokenPayload = {
+      userId: payload.userId,
+      tokenVersion: payload.tokenVersion,
+    };
     const refreshToken = jwt.sign(
-      { userId: payload.userId },
+      refreshPayload,
       JWT_RESRESH_SECRET,
       { expiresIn: JWT_REFRESH_EXPIRES_IN || '30d' }
     );
@@ -59,9 +85,9 @@ export class JWTService {
     }
   }
 
-  static verifyRefreshToken(token: string): { userId: string} {
+  static verifyRefreshToken(token: string): RefreshTokenPayload {
     try {
-      return jwt.verify(token, JWT_RESRESH_SECRET) as { userId: string };
+      return jwt.verify(token, JWT_RESRESH_SECRET) as RefreshTokenPayload;
     } catch (error) {
       throw new Error('Invalid or expired refresh token');
     }
@@ -91,6 +117,29 @@ export class JWTService {
       return payload.userId;
     } catch (error) {
       throw new Error('Invalid or expired verification session');
+    }
+  }
+
+  static generatePasswordResetToken(userId: string, codeId: string): string {
+    const payload: PasswordResetTokenPayload = {
+      userId,
+      codeId,
+      purpose: 'password-reset',
+    };
+    return jwt.sign(payload, JWT_RESET_SECRET, {
+      expiresIn: PASSWORD_RESET_EXPIRES_IN,
+    });
+  }
+
+  static verifyPasswordResetToken(token: string): { userId: string; codeId: string } {
+    try {
+      const payload = jwt.verify(token, JWT_RESET_SECRET) as PasswordResetTokenPayload;
+      if (payload.purpose !== 'password-reset' || !payload.userId || !payload.codeId) {
+        throw new Error('wrong purpose');
+      }
+      return { userId: payload.userId, codeId: payload.codeId };
+    } catch (error) {
+      throw new Error('Invalid or expired reset session');
     }
   }
 }

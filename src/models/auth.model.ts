@@ -30,6 +30,26 @@ export interface AuthenticatedResponse {
   tokens: TokenResponse;
 }
 
+/** Enabling 2FA also hands back the first set of backup codes (shown once). */
+export interface EnableTwoFactorResponse extends AuthenticatedResponse {
+  recovery_codes: string[];
+}
+
+/** A freshly generated set of backup codes (shown once). */
+export interface RecoveryCodesResponse {
+  recovery_codes: string[];
+}
+
+/** How many unused backup codes the account still has. */
+export interface RecoveryCodeStatusResponse {
+  remaining: number;
+}
+
+/** The recovery code was accepted; the password may now be replaced. */
+export interface PasswordResetChallengeResponse {
+  resetToken: string;
+}
+
 export type LoginResponse =
   | AuthenticatedResponse
   | TwoFactorChallengeResponse
