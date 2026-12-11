@@ -7,7 +7,6 @@ const SALT_ROUNDS = 10;
 
 export interface ProfileUpdateDTO {
   username?: string;
-  email?: string;
   password?: string;
   public_key?: string;
 }
@@ -74,7 +73,7 @@ export class UserService {
 
   /**
    * Update the authenticated user's own profile.
-   * Username and email must remain unique; password is hashed when supplied.
+   * Username must remain unique; password is hashed when supplied.
    */
   async updateProfile(
     userId: string,
@@ -85,7 +84,7 @@ export class UserService {
       throw new Error('User not found');
     }
 
-    const patch: Partial<Pick<User, 'username' | 'email' | 'password' | 'public_key'>> = {};
+    const patch: Partial<Pick<User, 'username' | 'password' | 'public_key'>> = {};
 
     if (updates.username && updates.username !== user.username) {
       const existing = await userDB.getUserByUsername(updates.username);
@@ -93,14 +92,6 @@ export class UserService {
         throw new Error('Username already taken');
       }
       patch.username = updates.username;
-    }
-
-    if (updates.email && updates.email !== user.email) {
-      const existing = await userDB.getUserByEmail(updates.email);
-      if (existing && existing.id !== userId) {
-        throw new Error('User with this email already exists');
-      }
-      patch.email = updates.email;
     }
 
     if (updates.password) {
@@ -123,11 +114,6 @@ export class UserService {
    * Create a new user record.
    */
   async createUser(data: UserCreateDTO): Promise<string> {
-    const existing = await userDB.getUserByEmail(data.email);
-    if (existing) {
-      throw new Error('User with this email already exists');
-    }
-
     const existingUsername = await userDB.getUserByUsername(data.username);
     if (existingUsername) {
       throw new Error('Username already taken');

@@ -52,7 +52,7 @@ All routes are mounted under `/api`:
 
 | Area | Routes |
 |------|--------|
-| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` |
+| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/2fa/verify`, `POST /auth/2fa/enable`, `POST /auth/refresh`, `POST /auth/logout` |
 | Users | `GET/PUT /users/me`, `GET /users/:id`, `GET /users/:id/public-key`, `GET /users/search?username=`, `POST /users/status` |
 | Messages | `POST /messages`, `GET /messages/conversations`, `GET /messages/unread`, `GET /messages/:userId`, `POST /messages/:id/read` |
 | Media | `POST /media?type=image\|video\|audio` (raw encrypted bytes), `GET /media/:id` (participants only) |

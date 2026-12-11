@@ -1,47 +1,64 @@
 import speakeasy from 'speakeasy';
+import QRCode from 'qrcode';
+import type { TwoFactorSetup } from '../models/auth.model.js';
 
+/**
+ * Time-based one-time passwords (RFC 6238) for Google Authenticator and other
+ * compatible apps. No external service or key is involved: the server and the
+ * authenticator app share the generated secret.
+ */
 export class TwoFactorService {
   /**
-   * Generate a TOTP secret for a user enabling 2FA.
+   * Create a new secret and the material the client needs to enrol an app:
+   * the Base32 secret for manual entry and a QR data URL for scanning.
    */
-  generateSecret(): { secret: string; otpauthUrl: string } {
-    const secret = speakeasy.generateSecret({
-      name: 'Kryptic',
+  async generateSetup(username: string): Promise<TwoFactorSetup> {
+    const generated = speakeasy.generateSecret({
+      name: `Kryptic:${username}`,
       issuer: 'Kryptic',
+      length: 20,
     });
 
-    return {
-      secret: secret.base32!,
-      otpauthUrl: secret.otpauth_url!,
-    };
+    if (!generated.base32) {
+      throw new Error('Failed to generate a two-factor secret');
+    }
+    return this.describeSetup(username, generated.base32);
   }
 
   /**
-   * Verify a TOTP token against a user's secret.
+   * Rebuild the enrolment material for a secret that is already stored (for
+   * example when a user abandons registration and signs in again later).
+   */
+  async describeSetup(username: string, secret: string): Promise<TwoFactorSetup> {
+    const otpauthUrl = speakeasy.otpauthURL({
+      secret,
+      label: `Kryptic:${username}`,
+      issuer: 'Kryptic',
+      encoding: 'base32',
+    });
+
+    const qrDataUrl = await QRCode.toDataURL(otpauthUrl, {
+      margin: 1,
+      width: 256,
+      errorCorrectionLevel: 'M',
+    });
+
+    return { secret, otpauthUrl, qrDataUrl };
+  }
+
+  /**
+   * Verify a 6-digit code. A one-step window tolerates small clock drift.
    */
   verifyToken(token: string, secret: string): boolean {
+    if (!/^\d{6}$/.test(token)) {
+      return false;
+    }
     return speakeasy.totp.verify({
       secret,
       encoding: 'base32',
       token,
+      window: 1,
     });
-  }
-
-  /**
-   * Generate backup codes for 2FA recovery.
-   */
-  generateBackupCodes(count = 8): string[] {
-    const codes: string[] = [];
-    for (let i = 0; i < count; i++) {
-      codes.push(
-        Array.from({ length: 8 }, () =>
-          'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[
-            Math.floor(Math.random() * 36)
-          ],
-        ).join(''),
-      );
-    }
-    return codes;
   }
 }
 

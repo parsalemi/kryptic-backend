@@ -27,7 +27,6 @@ export interface AuthTokens {
 export interface UserProfile {
   id: string;
   username: string;
-  email: string;
   public_key: string;
   avatar_url?: string;
   status: string;
@@ -36,6 +35,5 @@ export interface UserProfile {
 
 export interface SocketUser {
   userId: string;
-  email: string;
   username: string;
 }

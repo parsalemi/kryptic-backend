@@ -18,11 +18,10 @@ export class AuthController {
         return;
       }
 
-      const { username, email, password, public_key } = req.body;
+      const { username, password, public_key } = req.body;
 
       const data: UserCreateDTO = {
         username,
-        email,
         password,
         public_key
       };
@@ -31,12 +30,17 @@ export class AuthController {
       res.status(201).json(result);
 
     } catch (error) {
-      if(error instanceof Error && error.message.includes('already exists')) {
+      if(error instanceof Error && error.message.includes('Username already taken')) {
         res.status(409).json({ message: error.message });
         return;
       }
-      if(error instanceof Error && error.message.includes('Username already taken')) {
-        res.status(409).json({ message: error.message });
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === '23505'
+      ) {
+        res.status(409).json({ message: 'Username already taken' });
         return;
       }
 
@@ -52,16 +56,13 @@ export class AuthController {
         return;
       }
 
-      const { identifier, password, two_factor_code } = req.body;
+      const { username, password } = req.body;
 
       const data: UserLoginDTO = {
-        identifier, password, two_factor_code
+        username, password
       };
 
-      const ipAddress = req.ip || req.socket.remoteAddress || '';
-      const userAgent = req.headers['user-agent'] || '';
-
-      const result = await this.authService.login(data, ipAddress, userAgent);
+      const result = await this.authService.login(data);
       res.status(200).json(result);
 
     } catch (error) {
@@ -69,13 +70,86 @@ export class AuthController {
         res.status(401).json({ message: error.message });
         return;
       }
-      if (error instanceof Error && error.message === 'Invalid 2FA code') {
+      if (error instanceof Error && error.message.includes('not configured')) {
+        res.status(400).json({ message: error.message });
+        return;
+      }
+
+      next(error);
+    }
+  }
+
+  async verifyTwoFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const errors = validationResult(req);
+      if(!errors.isEmpty()) {
+        res.status(400).json({ errors: errors.array() });
+        return;
+      }
+
+      const { challengeToken, code } = req.body;
+      const ipAddress = req.ip || req.socket.remoteAddress || '';
+      const userAgent = req.headers['user-agent'] || '';
+
+      const result = await this.authService.verifyTwoFactorLogin(
+        challengeToken,
+        code.trim(),
+        ipAddress,
+        userAgent,
+      );
+      res.status(200).json(result);
+
+    } catch (error) {
+      if (error instanceof Error && this.isTwoFactorError(error.message)) {
         res.status(401).json({ message: error.message });
         return;
       }
 
       next(error);
     }
+  }
+
+  async enableTwoFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const errors = validationResult(req);
+      if(!errors.isEmpty()) {
+        res.status(400).json({ errors: errors.array() });
+        return;
+      }
+
+      const { challengeToken, code } = req.body;
+      const ipAddress = req.ip || req.socket.remoteAddress || '';
+      const userAgent = req.headers['user-agent'] || '';
+
+      const result = await this.authService.enableTwoFactor(
+        challengeToken,
+        code.trim(),
+        ipAddress,
+        userAgent,
+      );
+      res.status(200).json(result);
+
+    } catch (error) {
+      if (error instanceof Error && this.isTwoFactorError(error.message)) {
+        res.status(401).json({ message: error.message });
+        return;
+      }
+      if (error instanceof Error && error.message.includes('User not found')) {
+        res.status(404).json({ message: error.message });
+        return;
+      }
+
+      next(error);
+    }
+  }
+
+  private isTwoFactorError(message: string): boolean {
+    return (
+      message === 'Invalid 2FA code' ||
+      message.includes('Invalid or expired verification session') ||
+      message.includes('Two-factor setup has expired') ||
+      message.includes('not configured')
+    );
   }
 
   async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -143,19 +217,30 @@ export class AuthController {
 }
 
 export const registerValidation = [
-  body('username').isString().isLength({ min: 3, max: 50 }).withMessage('Username must be 3-50 characters'),
-  body('email').isEmail().withMessage('Valid email required'),
+  body('username')
+    .isString()
+    .trim()
+    .isLength({ min: 3, max: 50 })
+    .withMessage('Username must be 3-50 characters'),
   body('password').isString().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   body('public_key').isString().withMessage('Public key required')
 ];
 
 export const loginValidation = [
-  body('identifier')
+  body('username')
     .isString()
     .trim()
     .notEmpty()
-    .withMessage('Email or username is required')
-    .isLength({ max: 255 }),
+    .withMessage('Username is required')
+    .isLength({ max: 50 }),
   body('password').isString().withMessage('Password required'),
-  body('two_factor_code').optional().isString().isLength({ min: 6, max: 6 }).withMessage('2FA must be 6 digits')
+];
+
+export const twoFactorValidation = [
+  body('challengeToken').isString().notEmpty().withMessage('Verification session required'),
+  body('code')
+    .isString()
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage('Enter the 6-digit code'),
 ];

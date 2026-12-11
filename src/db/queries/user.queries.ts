@@ -5,10 +5,6 @@ function getUserById(id: string): Promise<User | undefined> {
   return knex('users').where('id', id).first();
 }
 
-function getUserByEmail(email: string): Promise<User | undefined> {
-  return knex('users').where('email', email).first();
-}
-
 function getUserByUsername(username: string): Promise<User | undefined> {
   return knex('users').where('username', username).first();
 }
@@ -32,7 +28,19 @@ function updateStatus(
 
 function updateProfile(
   userId: string,
-  updates: Partial<Pick<User, 'username' | 'email' | 'password' | 'public_key'>>,
+  updates: Partial<Pick<User, 'username' | 'password' | 'public_key'>>,
+): Promise<number> {
+  return knex('users')
+    .where('id', userId)
+    .update({
+      ...updates,
+      updated_at: knex.fn.now(),
+    });
+}
+
+function updateTwoFactor(
+  userId: string,
+  updates: Pick<User, 'two_factor_enabled' | 'two_factor_secret'>,
 ): Promise<number> {
   return knex('users')
     .where('id', userId)
@@ -44,9 +52,9 @@ function updateProfile(
 
 export default {
   getUserById,
-  getUserByEmail,
   getUserByUsername,
   registerUser,
   updateStatus,
   updateProfile,
+  updateTwoFactor,
 };

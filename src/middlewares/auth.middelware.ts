@@ -4,7 +4,6 @@ import { JWTService, TokenPayload } from "../configs/jwt.js";
 export interface AuthenticatedRequest extends Request {
   user?: {
     userId: string;
-    email: string;
     username: string;
   }
 };
@@ -27,7 +26,6 @@ export class AuthMiddleware {
       const payload: TokenPayload = JWTService.verifyAccessToken(token);
       (req as AuthenticatedRequest).user = {
         userId: payload.userId,
-        email: payload.email,
         username: payload.username
       };
 
@@ -51,7 +49,6 @@ export class AuthMiddleware {
           Promise.resolve(payload).then(p => {
             (req as AuthenticatedRequest).user = {
               userId: p.userId,
-              email: p.email,
               username: p.username
             };
             next();
