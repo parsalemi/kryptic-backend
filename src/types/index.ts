@@ -28,7 +28,7 @@ export interface UserProfile {
   id: string;
   username: string;
   public_key: string;
-  avatar_url?: string;
+  avatar_id: string;
   status: string;
   two_factor_enabled: boolean;
 }

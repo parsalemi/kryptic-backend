@@ -1,7 +1,18 @@
-import { User, UserCreateDTO } from '../models/user.model.js';
-import userDB from '../db/queries/user.queries.js';
-import { generateId, omit } from '../utils/helpers.js';
 import bcrypt from 'bcryptjs';
+import {
+  AvatarId,
+  DEFAULT_AVATAR_ID,
+  isAvatarId,
+  normaliseAvatarId,
+} from '../configs/avatars.js';
+import {
+  PublicProfileDTO,
+  SelfProfileDTO,
+  User,
+  UserCreateDTO,
+} from '../models/user.model.js';
+import userDB from '../db/queries/user.queries.js';
+import { generateId } from '../utils/helpers.js';
 
 const SALT_ROUNDS = 10;
 
@@ -9,18 +20,54 @@ export interface ProfileUpdateDTO {
   username?: string;
   password?: string;
   public_key?: string;
+  avatar_id?: AvatarId;
+}
+
+function toIso(value: Date | string | null | undefined): string {
+  if (!value) {
+    return '';
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString();
+}
+
+/**
+ * Map a database row to the fields that are safe to expose to another user.
+ * Never add private columns (password, TOTP secret, token version) here.
+ */
+function toPublicProfile(user: User): PublicProfileDTO {
+  return {
+    id: user.id,
+    username: user.username,
+    public_key: user.public_key,
+    avatar_id: normaliseAvatarId(user.avatar_id),
+    status: user.status,
+    created_at: toIso(user.created_at),
+  };
+}
+
+function toSelfProfile(user: User): SelfProfileDTO {
+  return {
+    ...toPublicProfile(user),
+    two_factor_enabled: user.two_factor_enabled === true,
+  };
 }
 
 export class UserService {
   /**
-   * Get a user's public profile (without password) by id. O(1) PK lookup.
+   * Get the authenticated user's own profile (without private secrets).
    */
-  async getUserProfile(userId: string): Promise<Omit<User, 'password'> | null> {
+  async getSelfProfile(userId: string): Promise<SelfProfileDTO | null> {
     const user = await userDB.getUserById(userId);
-    if (!user) {
-      return null;
-    }
-    return omit(user, ['password']);
+    return user ? toSelfProfile(user) : null;
+  }
+
+  /**
+   * Get another user's public profile by id. O(1) PK lookup.
+   */
+  async getPublicProfile(userId: string): Promise<PublicProfileDTO | null> {
+    const user = await userDB.getUserById(userId);
+    return user ? toPublicProfile(user) : null;
   }
 
   /**
@@ -36,25 +83,18 @@ export class UserService {
   }
 
   /**
-   * Get a user's public profile by ID (excluding password). O(1) PK lookup.
-   */
-  async getUserProfileById(userId: string): Promise<Omit<User, 'password'> | null> {
-    return this.getUserProfile(userId);
-  }
-
-  /**
    * Look up a user by exact username. O(1) indexed lookup on username (unique index).
    * Returns null if not found or if it's the current user.
    */
   async findUserByUsername(
     username: string,
     currentUserId: string,
-  ): Promise<User | null> {
+  ): Promise<PublicProfileDTO | null> {
     const user = await userDB.getUserByUsername(username);
     if (!user || user.id === currentUserId) {
       return null;
     }
-    return user;
+    return toPublicProfile(user);
   }
 
   /**
@@ -78,13 +118,15 @@ export class UserService {
   async updateProfile(
     userId: string,
     updates: ProfileUpdateDTO,
-  ): Promise<Omit<User, 'password'> | null> {
+  ): Promise<SelfProfileDTO | null> {
     const user = await userDB.getUserById(userId);
     if (!user) {
       throw new Error('User not found');
     }
 
-    const patch: Partial<Pick<User, 'username' | 'password' | 'public_key'>> = {};
+    const patch: Partial<
+      Pick<User, 'username' | 'password' | 'public_key' | 'avatar_id'>
+    > = {};
 
     if (updates.username && updates.username !== user.username) {
       const existing = await userDB.getUserByUsername(updates.username);
@@ -103,11 +145,18 @@ export class UserService {
       patch.public_key = updates.public_key;
     }
 
+    if (updates.avatar_id !== undefined && updates.avatar_id !== user.avatar_id) {
+      if (!isAvatarId(updates.avatar_id)) {
+        throw new Error('Unknown avatar');
+      }
+      patch.avatar_id = updates.avatar_id;
+    }
+
     if (Object.keys(patch).length > 0) {
       await userDB.updateProfile(userId, patch);
     }
 
-    return this.getUserProfile(userId);
+    return this.getSelfProfile(userId);
   }
 
   /**
@@ -124,6 +173,7 @@ export class UserService {
       id: userId,
       ...data,
       token_version: 0,
+      avatar_id: DEFAULT_AVATAR_ID,
       status: 'online',
       last_seen_at: new Date(),
       created_at: new Date(),

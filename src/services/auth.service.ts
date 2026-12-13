@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import jwt from 'jsonwebtoken';
+import { DEFAULT_AVATAR_ID, normaliseAvatarId } from '../configs/avatars.js';
 import { JWTService, TokenPayload } from '../configs/jwt.js';
 import { UserLoginDTO, UserCreateDTO, User, AuthUserDTO } from '../models/user.model.js';
 import {
@@ -43,6 +44,7 @@ export class AuthService {
       token_version: 0,
       two_factor_enabled: false,
       two_factor_secret: setup.secret,
+      avatar_id: DEFAULT_AVATAR_ID,
       status: 'online',
       last_seen_at: new Date(),
       created_at: new Date(),
@@ -278,7 +280,7 @@ export class AuthService {
       id: user.id,
       username: user.username,
       public_key: user.public_key,
-      avatar_url: user.avatar_url || '',
+      avatar_id: normaliseAvatarId(user.avatar_id),
       status: user.status,
       two_factor_enabled: user.two_factor_enabled || false,
     };

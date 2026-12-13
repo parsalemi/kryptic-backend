@@ -20,7 +20,7 @@ export class UserController {
         return;
       }
 
-      const user = await this.userService.getUserProfile(userId);
+      const user = await this.userService.getSelfProfile(userId);
       if (!user) {
         res.status(404).json({ message: 'User not found' });
         return;
@@ -34,7 +34,8 @@ export class UserController {
 
   /**
    * GET /users/:userId
-   * Get a user's public profile by ID (protected).
+   * Get another user's public profile by ID (protected).
+   * Only safe public fields are returned.
    */
   async getProfileById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -44,7 +45,7 @@ export class UserController {
         return;
       }
 
-      const user = await this.userService.getUserProfileById(userId as string);
+      const user = await this.userService.getPublicProfile(userId as string);
       if (!user) {
         res.status(404).json({ message: 'User not found' });
         return;
@@ -104,15 +105,7 @@ export class UserController {
         return;
       }
 
-      res.status(200).json({
-        user: {
-          id: user.id,
-          username: user.username,
-          public_key: user.public_key,
-          avatar_url: user.avatar_url,
-          status: user.status,
-        },
-      });
+      res.status(200).json({ user });
     } catch (error) {
       next(error);
     }
@@ -131,11 +124,12 @@ export class UserController {
         return;
       }
 
-      const { username, password, public_key } = req.body;
+      const { username, password, public_key, avatar_id } = req.body;
       const user = await this.userService.updateProfile(userId, {
         username,
         password,
         public_key,
+        avatar_id,
       });
       if (!user) {
         res.status(404).json({ message: 'User not found' });
@@ -144,6 +138,10 @@ export class UserController {
 
       res.status(200).json({ user });
     } catch (error) {
+      if (error instanceof Error && error.message === 'Unknown avatar') {
+        res.status(400).json({ message: error.message });
+        return;
+      }
       if (
         error instanceof Error &&
         (error.message.includes('already taken') || error.message.includes('already exists'))
@@ -174,7 +172,10 @@ export class UserController {
         return;
       }
 
-      await this.userService.updateStatus(userId, status as any);
+      await this.userService.updateStatus(
+        userId,
+        status as 'online' | 'offline' | 'busy' | 'away',
+      );
       res.status(200).json({ status });
     } catch (error) {
       next(error);
