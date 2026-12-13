@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { body } from 'express-validator';
+import { AVATAR_IDS } from '../configs/avatars.js';
 import { userController } from '../controllers/user.controller.js';
 import { authMiddleware } from '../middlewares/auth.middelware.js';
 import { validationMiddleware } from '../middlewares/validation.middleware.js';
@@ -27,6 +28,11 @@ const updateProfileValidation = [
     .optional()
     .isString()
     .withMessage('Public key must be a PEM string'),
+  body('avatar_id')
+    .optional()
+    .isString()
+    .isIn([...AVATAR_IDS])
+    .withMessage('Avatar must be one of the supported ids'),
 ];
 
 /**
