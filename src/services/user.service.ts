@@ -3,7 +3,7 @@ import {
   AvatarId,
   DEFAULT_AVATAR_ID,
   isAvatarId,
-  normaliseAvatarId,
+  toAvatarId,
 } from '../configs/avatars.js';
 import {
   PublicProfileDTO,
@@ -20,7 +20,8 @@ export interface ProfileUpdateDTO {
   username?: string;
   password?: string;
   public_key?: string;
-  avatar_id?: AvatarId;
+  /** `null` clears the avatar and restores the initials fallback. */
+  avatar_id?: AvatarId | null;
 }
 
 function toIso(value: Date | string | null | undefined): string {
@@ -40,7 +41,7 @@ function toPublicProfile(user: User): PublicProfileDTO {
     id: user.id,
     username: user.username,
     public_key: user.public_key,
-    avatar_id: normaliseAvatarId(user.avatar_id),
+    avatar_id: toAvatarId(user.avatar_id),
     status: user.status,
     created_at: toIso(user.created_at),
   };
@@ -146,7 +147,7 @@ export class UserService {
     }
 
     if (updates.avatar_id !== undefined && updates.avatar_id !== user.avatar_id) {
-      if (!isAvatarId(updates.avatar_id)) {
+      if (updates.avatar_id !== null && !isAvatarId(updates.avatar_id)) {
         throw new Error('Unknown avatar');
       }
       patch.avatar_id = updates.avatar_id;
