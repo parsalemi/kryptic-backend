@@ -29,10 +29,10 @@ const updateProfileValidation = [
     .isString()
     .withMessage('Public key must be a PEM string'),
   body('avatar_id')
-    .optional()
+    .optional({ nullable: true })
     .isString()
     .isIn([...AVATAR_IDS])
-    .withMessage('Avatar must be one of the supported ids'),
+    .withMessage('Avatar must be one of the supported ids, or null'),
 ];
 
 /**

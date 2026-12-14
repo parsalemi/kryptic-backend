@@ -11,7 +11,7 @@ export interface User {
   token_version: number;
   two_factor_enabled?: boolean;
   two_factor_secret?: string | null;
-  avatar_id?: AvatarId;
+  avatar_id?: AvatarId | null;
   status: UserStatus;
   last_seen_at: Date;
   created_at: Date;
@@ -40,7 +40,7 @@ export interface PublicProfileDTO {
   id: string;
   username: string;
   public_key: string;
-  avatar_id: AvatarId;
+  avatar_id: AvatarId | null;
   status: UserStatus;
   created_at: string;
 }
@@ -55,7 +55,7 @@ export interface AuthUserDTO {
   id: string;
   username: string;
   public_key: string;
-  avatar_id: AvatarId;
+  avatar_id: AvatarId | null;
   status: UserStatus;
   two_factor_enabled: boolean;
 }
