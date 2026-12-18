@@ -12,6 +12,10 @@ const sendMessageValidation = [
   body('content').isString().notEmpty().withMessage('content is required'),
   body('sessionKey').isString().notEmpty().withMessage('sessionKey is required'),
   body('senderKey').optional().isString().withMessage('senderKey must be a string'),
+  body('resentFromMessageId')
+    .optional()
+    .isUUID()
+    .withMessage('resentFromMessageId must be a valid UUID'),
   body('iv').isString().notEmpty().withMessage('iv is required'),
   body('authTag').isString().notEmpty().withMessage('authTag is required'),
   body('mediaId')
@@ -54,6 +58,34 @@ router.get(
   '/unread',
   authMiddleware.authenticate.bind(authMiddleware),
   messageController.getUnreadMessages.bind(messageController),
+);
+
+/**
+ * Resend requests (protected). Registered before `/:userId` so the static
+ * paths are not treated as a user id.
+ */
+router.get(
+  '/resend-requests',
+  authMiddleware.authenticate.bind(authMiddleware),
+  messageController.getResendRequests.bind(messageController),
+);
+
+router.get(
+  '/resend-requests/requested',
+  authMiddleware.authenticate.bind(authMiddleware),
+  messageController.getRequestedResendRequests.bind(messageController),
+);
+
+router.post(
+  '/resend-requests/:requestId/dismiss',
+  authMiddleware.authenticate.bind(authMiddleware),
+  messageController.dismissResendRequest.bind(messageController),
+);
+
+router.post(
+  '/:messageId/resend-request',
+  authMiddleware.authenticate.bind(authMiddleware),
+  messageController.requestResend.bind(messageController),
 );
 
 /**
