@@ -138,8 +138,9 @@ trigger.
   (otherwise `400` `"Generate a new key pair before asking for a resend"`).
   There is one row per `(message_id, requester_id)`; asking again re-opens a
   dismissed/sent row to `pending`. A `pending` request protects its source
-  message from the 30-minute read-message cleanup and expired-media sweep, and
-  emits `resend_requested` to the sender's personal room.
+  message from permanent expiry (30 minutes after read / 7 days after send) and
+  the expired-media sweep, and emits `resend_requested` to the sender's
+  personal room.
 * `GET /messages/resend-requests`: pending requests addressed to the
   authenticated sender, including the active source `message` so the client
   can decrypt its own copy for review. `GET /messages/resend-requests/requested`
@@ -153,8 +154,26 @@ trigger.
   the same recipient. Creating the resent message marks all its pending
   requests `sent` and emits `resend_request_resolved` to both parties, so the
   recipient's old bubble updates while the fresh readable bubble is tagged
-  `Resent`. Deleting a message dismisses its pending requests; pending-request
-  sources are skipped by `cleanOldMessages()` and `getExpiredMediaPaths()`.
+  `Resent`. Deleting a message permanently removes it (and its pending requests
+  via the foreign-key cascade); pending-request sources are skipped by
+  `purgeExpiredMessages()` and `getExpiredMediaPaths()`.
+
+### Message retention
+
+Expired messages are permanently deleted from the database, never left behind
+as soft-deleted rows for the admin messages view:
+
+* **Read messages** are deleted 30 minutes after `read_at` (both by the
+  5-minute cleanup job and by the read trigger).
+* **Unread messages** are deleted 7 days after they were sent (`created_at`).
+* `DELETE /messages/:messageId` permanently deletes the row immediately.
+* Messages referenced by a `pending` resend request are exempt from expiry
+  until the request is resolved.
+* Attachment files belonging to deleted rows are unlinked unless another
+  active message still references the same media path.
+* Migration `20261220000000_hard_delete_expired_messages` removes any legacy
+  soft-deleted rows and updates the read trigger; its `down` restores the
+  previous trigger.
 
 ### Encrypted media storage
 
@@ -164,12 +183,12 @@ and records the path on the message row. The media key/IV/name/MIME travel
 inside the already-encrypted message content, so the server cannot read them.
 `GET /media/:id` authorizes the caller against the owning active message and
 returns 404 to anyone else. Only `uploads/profile` is served statically; the
-media tree is not publicly reachable. Read messages are soft-deleted after 30
-minutes and their attachment files are removed with them, while a pending
-resend request keeps the source alive. Resent media messages reuse the sender's
-existing file id (`mediaId`/`mediaType`) on a new active message row; deleting
-one message only removes the file when no active message still references its
-path.
+media tree is not publicly reachable. Read and unread messages are permanently
+deleted according to the retention rules above and their attachment files are
+removed with them, while a pending resend request keeps the source alive.
+Resent media messages reuse the sender's existing file id
+(`mediaId`/`mediaType`) on a new active message row; deleting one message only
+removes the file when no active message still references its path.
 
 ## Sockets
 
