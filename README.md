@@ -96,7 +96,7 @@ All routes are mounted under `/api`:
 |------|--------|
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/2fa/verify`, `POST /auth/2fa/enable`, `POST /auth/refresh`, `POST /auth/logout` |
 | Users | `GET/PUT /users/me`, `GET /users/:id`, `GET /users/:id/public-key`, `GET /users/search?username=`, `POST /users/status` |
-| Messages | `POST /messages`, `GET /messages/conversations`, `GET /messages/unread`, `GET /messages/:userId`, `POST /messages/:id/read` |
+| Messages | `POST /messages`, `GET /messages/conversations`, `GET /messages/unread`, `GET /messages/:userId`, `POST /messages/:id/read`, `POST /messages/:id/resend-request`, `GET /messages/resend-requests`, `GET /messages/resend-requests/requested`, `POST /messages/resend-requests/:requestId/dismiss` |
 | Media | `POST /media?type=image\|video\|audio` (raw encrypted bytes), `GET /media/:id` (participants only) |
 | Admin | `GET /admin/stats`, `GET /admin/system`, `GET/POST /admin/users?search=&limit=&offset=`, `DELETE /admin/users/:id`, `PATCH /admin/users/:id/role`, `PUT /admin/users/:id/public-key`, `GET /admin/messages?limit=&offset=` |
 
@@ -124,16 +124,52 @@ start promotes that account and demotes any other `super_admin` to `admin`.
 Specific user routes (`/me`, `/search`, `/:id/public-key`) are registered
 before `/:id` so they are not swallowed by the id parameter.
 
+### Resend requests
+
+When a recipient's browser no longer holds the private key that can decrypt an
+old message (`[unable to decrypt]`), the recipient can ask the sender to resend
+it for their current public key. The migration
+`20261219000000_add_resend_requests` adds the `resend_requests` table, the
+`messages.resent_from_message_id` column, and updates the read-message cleanup
+trigger.
+
+* `POST /messages/:messageId/resend-request` (recipient only): requires the
+  requester to be the original receiver and to already have a `public_key`
+  (otherwise `400` `"Generate a new key pair before asking for a resend"`).
+  There is one row per `(message_id, requester_id)`; asking again re-opens a
+  dismissed/sent row to `pending`. A `pending` request protects its source
+  message from the 30-minute read-message cleanup and expired-media sweep, and
+  emits `resend_requested` to the sender's personal room.
+* `GET /messages/resend-requests`: pending requests addressed to the
+  authenticated sender, including the active source `message` so the client
+  can decrypt its own copy for review. `GET /messages/resend-requests/requested`
+  lists the recipient's requests so bubbles can show `Resend requested` /
+  `Resent` state.
+* `POST /messages/resend-requests/:requestId/dismiss` (sender only): marks a
+  pending request `dismissed` and emits `resend_request_resolved` to both
+  parties. The recipient may ask again later.
+* `send_message` (Socket.io) or `POST /messages` accepts `resentFromMessageId`
+  (`resent_from_message_id`): the source must be the sender's own message to
+  the same recipient. Creating the resent message marks all its pending
+  requests `sent` and emits `resend_request_resolved` to both parties, so the
+  recipient's old bubble updates while the fresh readable bubble is tagged
+  `Resent`. Deleting a message dismisses its pending requests; pending-request
+  sources are skipped by `cleanOldMessages()` and `getExpiredMediaPaths()`.
+
 ### Encrypted media storage
 
 The browser encrypts each attachment with AES-256-GCM and uploads only the
 ciphertext. The server stores files in `uploads/media/<uploaderId>/<mediaId>.bin`
 and records the path on the message row. The media key/IV/name/MIME travel
 inside the already-encrypted message content, so the server cannot read them.
-`GET /media/:id` authorizes the caller against the owning message and returns
-404 to anyone else. Only `uploads/profile` is served statically; the media tree
-is not publicly reachable. Read messages are soft-deleted after 30 minutes and
-their attachment files are removed with them.
+`GET /media/:id` authorizes the caller against the owning active message and
+returns 404 to anyone else. Only `uploads/profile` is served statically; the
+media tree is not publicly reachable. Read messages are soft-deleted after 30
+minutes and their attachment files are removed with them, while a pending
+resend request keeps the source alive. Resent media messages reuse the sender's
+existing file id (`mediaId`/`mediaType`) on a new active message row; deleting
+one message only removes the file when no active message still references its
+path.
 
 ## Sockets
 
@@ -146,10 +182,13 @@ io({ path: '/socket.io', auth: { token } });
 Do **not** call `io('/socket.io')` — that is parsed as a namespace and fails
 with "Invalid namespace".
 
-Client → server: `join_conversation`, `send_message`, `mark_read`,
-`typing_start`, `typing_stop`.
+Client → server: `join_conversation`, `send_message` (accepts optional
+`senderKey` and `resentFromMessageId`), `mark_read`, `typing_start`,
+`typing_stop`.
 Server → client: `message_received`, `new_message`, `message_read`,
-`presence_update`.
+`presence_update`, `resend_requested` and `resend_request_resolved` (both
+payload `{ request }` with the request row, requester username and source
+message when included).
 
 ## Scripts
 
