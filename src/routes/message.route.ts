@@ -108,7 +108,7 @@ router.post(
 );
 
 /**
- * Soft-delete a message (protected).
+ * Permanently delete a message (protected).
  */
 router.delete(
   '/:messageId',

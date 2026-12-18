@@ -1,7 +1,8 @@
 import { Message, MessageCreateDTO, MessageQueryFilters } from '../../models/message.model.js';
 import knex from '../knex.js';
 
-const MESSAGE_DELETE_AFTER_MINUTES = 30;
+const MESSAGE_READ_RETENTION_MINUTES = 30;
+const MESSAGE_UNREAD_RETENTION_DAYS = 7;
 
 /**
  * O(1): primary-key lookup on messages.id (indexed).
@@ -71,7 +72,7 @@ function getUnreadMessages(userId: string): Promise<Message[]> {
     .orderBy('created_at', 'asc');
 }
 
-/** Fetch specific messages (including soft-deleted rows for status checks). */
+/** Fetch specific messages by ids. */
 function getMessagesByIds(ids: string[]): Promise<Message[]> {
   if (ids.length === 0) {
     return Promise.resolve([]);
@@ -95,48 +96,52 @@ function markMessageAsRead(messageId: string): Promise<Message | undefined> {
 }
 
 /**
- * Indexed cleanup: marks as soft-deleted any read message older than 30 minutes.
- * Uses the (is_read, read_at, is_deleted) partial index. No raw SQL — the cutoff
- * is computed in JavaScript and bound as a parameter. Messages with a pending
- * resend request are kept so the sender still has something to resend.
+ * Messages eligible for permanent removal: already soft-deleted rows, read
+ * messages past the 30-minute read retention, and unread messages older than
+ * 7 days. Sources of pending resend requests are always kept.
  */
-function cleanOldMessages(): Promise<number> {
-  const cutoff = new Date(Date.now() - MESSAGE_DELETE_AFTER_MINUTES * 60 * 1000);
+function expiredMessagesQuery() {
+  const readCutoff = new Date(
+    Date.now() - MESSAGE_READ_RETENTION_MINUTES * 60 * 1000,
+  );
+  const unreadCutoff = new Date(
+    Date.now() - MESSAGE_UNREAD_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+  );
+
   return knex('messages')
-    .where('is_read', true)
-    .where('read_at', '<', cutoff)
-    .where('is_deleted', false)
+    .where(function () {
+      this.where('is_deleted', true)
+        .orWhere(function () {
+          this.where('is_read', true).andWhere('read_at', '<', readCutoff);
+        })
+        .orWhere(function () {
+          this.where('is_read', false).andWhere('created_at', '<', unreadCutoff);
+        });
+    })
     .whereNotExists(
       knex('resend_requests')
         .select(knex.raw('1'))
         .whereRaw('resend_requests.message_id = messages.id')
         .where('resend_requests.status', 'pending'),
-    )
-    .update({
-      is_deleted: true,
-      deleted_at: knex.fn.now(),
-      updated_at: knex.fn.now(),
-    });
+    );
 }
 
 /**
- * Media paths belonging to messages the cleanup job is about to soft-delete.
- * Collected before the update so the files can be unlinked afterwards.
+ * Permanently delete expired messages (read after the retention window,
+ * unread after 7 days, or already soft-deleted). Returns the row count.
+ */
+function purgeExpiredMessages(): Promise<number> {
+  return expiredMessagesQuery().del();
+}
+
+/**
+ * Media paths belonging to messages the cleanup job is about to permanently
+ * delete. Collected before the delete so the files can be unlinked afterwards.
  */
 function getExpiredMediaPaths(): Promise<string[]> {
-  const cutoff = new Date(Date.now() - MESSAGE_DELETE_AFTER_MINUTES * 60 * 1000);
-  return knex('messages')
-    .select('media_path')
-    .where('is_read', true)
-    .where('read_at', '<', cutoff)
-    .where('is_deleted', false)
+  return expiredMessagesQuery()
     .whereNotNull('media_path')
-    .whereNotExists(
-      knex('resend_requests')
-        .select(knex.raw('1'))
-        .whereRaw('resend_requests.message_id = messages.id')
-        .where('resend_requests.status', 'pending'),
-    )
+    .select('media_path')
     .then((rows: Array<{ media_path: string | null }>) =>
       rows
         .map((row) => row.media_path)
@@ -164,17 +169,10 @@ function getActiveMediaPaths(mediaPaths: string[]): Promise<string[]> {
 }
 
 /**
- * O(1): soft-delete a single message by id.
+ * O(1): permanently delete a single message by id.
  */
-function softDeleteMessage(messageId: string): Promise<number> {
-  return knex('messages')
-    .where('id', messageId)
-    .where('is_deleted', false)
-    .update({
-      is_deleted: true,
-      deleted_at: knex.fn.now(),
-      updated_at: knex.fn.now(),
-    });
+function hardDeleteMessage(messageId: string): Promise<number> {
+  return knex('messages').where('id', messageId).del();
 }
 
 /**
@@ -196,9 +194,9 @@ export default {
   getUnreadMessages,
   getMessagesByIds,
   markMessageAsRead,
-  cleanOldMessages,
+  purgeExpiredMessages,
   getExpiredMediaPaths,
   getActiveMediaPaths,
-  softDeleteMessage,
+  hardDeleteMessage,
   createMessage,
 };
