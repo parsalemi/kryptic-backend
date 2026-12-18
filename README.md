@@ -10,16 +10,52 @@ sender so they can read their own history.
 
 ## Running the full app with Docker
 
-The Compose file is in the **parent** folder, one level above this repository:
+The Compose file is in the **parent** folder, one level above this repository.
+All credentials, secrets and the bootstrap admin login come from a single
+`.env` file next to `docker-compose.yml` (see `../.env.example`); nothing is
+hardcoded in the Compose file.
 
 ```sh
 cd ..
+cp .env.example .env       # first run only; then edit .env
 docker compose up -d --build
 ```
 
-Open http://localhost. Only the frontend (nginx) is published; it proxies
-`/api` and `/socket.io` to the backend, and the backend container applies
-migrations on start. Use `docker compose down -v` to wipe the database.
+Edit `.env` before the first start:
+
+* `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` - database credentials,
+  shared by the PostgreSQL container and the backend.
+* `JWT_SECRET`, `JWT_REFRESH_SECRET` - long random strings, e.g. generate with
+  `openssl rand -hex 32`.
+* `ADMIN_USERNAME`, `ADMIN_PASSWORD` - the super administrator account the
+  backend creates (or promotes/updates) on startup. Username 3-50 characters,
+  password at least 8 characters. Sign in with it and open **Admin** in the
+  navbar. This is the only account that can add or remove admins.
+* `CORS_ORIGIN`, `FRONTEND_PORT`, pool sizes, token lifetimes and the optional
+  `JWT_2FA_SECRET` / `JWT_RESET_SECRET` (blank derives them from `JWT_SECRET`).
+
+Open http://localhost (`FRONTEND_PORT` if changed). Only the frontend (nginx)
+is published; it proxies `/api` and `/socket.io` to the backend, and the
+backend container applies migrations on start.
+
+To change `.env` values or deploy new code later, edit/pull and re-run from
+`kryptic/`:
+
+```sh
+docker compose up -d --build
+```
+
+* `docker compose up -d` recreates the containers so updated `.env` values
+  reach the services. `docker compose restart` does **not** reload `.env`.
+* Changing `ADMIN_USERNAME` / `ADMIN_PASSWORD` creates a new admin or updates
+  the existing admin's password on the next backend start; the old password's
+  tokens are invalidated.
+* `POSTGRES_PASSWORD` only takes effect when the database volume is first
+  created. To change it on an existing volume, either wipe the database with
+  `docker compose down -v` or update the role's password inside PostgreSQL to
+  match the new `.env` (then `docker compose up -d`).
+* `docker compose down` stops the stack and keeps data; `docker compose down -v`
+  also removes the database and uploads volumes.
 
 From this folder the same thing is available as:
 
@@ -33,8 +69,14 @@ npm run docker:clean
 
 1. Start PostgreSQL and create a database (defaults: `kryptic` on
    `localhost:5432`, user `postgres`).
-2. Copy `.env.development` (already present for local dev; it is git-ignored)
-   and adjust the database credentials and JWT secrets.
+2. Create/edit `.env.development` in this folder (git-ignored) with the
+   database credentials (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`,
+   `DB_NAME`) and JWT secrets (`JWT_SECRET`, `JWT_REFRESH_SECRET`). Set
+   `ADMIN_USERNAME` (3-50 chars) and `ADMIN_PASSWORD` (at least 8 chars) there
+   too if you want the bootstrap super admin created on `npm run dev`. See
+   `../.env.example` for every supported variable. Without `ADMIN_USERNAME`,
+   no account is promoted automatically; set an existing account's role in
+   PostgreSQL if you need one (see the admin section below).
 3. Install and start:
 
    ```sh
@@ -56,6 +98,28 @@ All routes are mounted under `/api`:
 | Users | `GET/PUT /users/me`, `GET /users/:id`, `GET /users/:id/public-key`, `GET /users/search?username=`, `POST /users/status` |
 | Messages | `POST /messages`, `GET /messages/conversations`, `GET /messages/unread`, `GET /messages/:userId`, `POST /messages/:id/read` |
 | Media | `POST /media?type=image\|video\|audio` (raw encrypted bytes), `GET /media/:id` (participants only) |
+| Admin | `GET /admin/stats`, `GET /admin/system`, `GET/POST /admin/users?search=&limit=&offset=`, `DELETE /admin/users/:id`, `PATCH /admin/users/:id/role`, `PUT /admin/users/:id/public-key`, `GET /admin/messages?limit=&offset=` |
+
+Admin routes require a valid access token whose database role is `admin` or
+`super_admin`; regular users receive `403`. `GET /admin/users` searches
+usernames server-side (`ILIKE`, case-insensitive) and paginates newest first
+(default 10 per page, max 100). `GET /admin/messages` paginates newest first
+(default 20 per page, max 100). The bootstrap account from
+`ADMIN_USERNAME` / `ADMIN_PASSWORD` is the single `super_admin`: only it can
+create admin accounts, change roles or delete admins. Simple admins can still
+manage regular users, public keys and encrypted messages. The super admin role
+cannot be granted through the API - change `ADMIN_USERNAME` and restart (the
+previous super admin is demoted to `admin`).
+
+To promote an existing account without `ADMIN_USERNAME` (for example in local
+development), update it directly and restart the backend:
+
+```sql
+UPDATE users SET role = 'super_admin', updated_at = now() WHERE username = 'parsalemi';
+```
+
+Keep exactly one `super_admin`: when `ADMIN_USERNAME` is set, the next backend
+start promotes that account and demotes any other `super_admin` to `admin`.
 
 Specific user routes (`/me`, `/search`, `/:id/public-key`) are registered
 before `/:id` so they are not swallowed by the id parameter.

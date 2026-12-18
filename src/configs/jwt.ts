@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
+import type { UserRole } from '../models/user.model.js';
 
 dotenv.config({path: `.env.${process.env['NODE_ENV']}`});
 
@@ -42,6 +43,8 @@ interface PasswordResetTokenPayload {
 export interface TokenPayload {
   userId: string;
   username: string;
+  /** Informational claim; admin routes re-check the role from the database. */
+  role: UserRole;
   /** Must match `users.token_version` or the token is rejected. */
   tokenVersion: number;
 }

@@ -10,6 +10,7 @@ import {
   SelfProfileDTO,
   User,
   UserCreateDTO,
+  isUserRole,
 } from '../models/user.model.js';
 import userDB from '../db/queries/user.queries.js';
 import { generateId } from '../utils/helpers.js';
@@ -51,6 +52,7 @@ function toSelfProfile(user: User): SelfProfileDTO {
   return {
     ...toPublicProfile(user),
     two_factor_enabled: user.two_factor_enabled === true,
+    role: isUserRole(user.role) ? user.role : 'user',
   };
 }
 
@@ -173,7 +175,10 @@ export class UserService {
     await userDB.registerUser({
       id: userId,
       ...data,
+      role: 'user',
       token_version: 0,
+      two_factor_enabled: false,
+      two_factor_secret: null,
       avatar_id: DEFAULT_AVATAR_ID,
       status: 'online',
       last_seen_at: new Date(),
