@@ -10,14 +10,16 @@ import authRoute from './routes/auth.route.js';
 import messageRoute from './routes/message.route.js';
 import userRoute from './routes/user.route.js';
 import mediaRoute from './routes/media.route.js';
+import adminRoute from './routes/admin.route.js';
 import { initSockets } from './sockets/index.js';
 import { startMessageCleanupJob } from './jobs/message-cleanup.job.js';
+import { ensureBootstrapAdmin } from './services/admin.service.js';
 
 dotenv.config({ path: `.env.${process.env['NODE_ENV']}` });
 
 const corsOption = {
   origin: process.env['CORS_ORIGIN'],
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
 };
 
@@ -46,6 +48,7 @@ app.use('/api/auth', authRoute);
 app.use('/api/messages', messageRoute);
 app.use('/api/users', userRoute);
 app.use('/api/media', mediaRoute);
+app.use('/api/admin', adminRoute);
 
 app.get('/', (_req, res) => {
   res.status(200).json({
@@ -71,14 +74,25 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   });
 });
 
-// Start server and then initialize the cleanup job
-httpServer.listen(PORT, async () => {
-  console.log(`kryptic backend is running on port ${PORT}`);
-  console.log(`cors origin: ${process.env['CORS_ORIGIN']}`);
-
+// Start server and then initialize the cleanup job. The bootstrap admin from
+// ADMIN_USERNAME / ADMIN_PASSWORD is created/updated before accepting requests.
+async function startServer(): Promise<void> {
   try {
-    await startMessageCleanupJob();
+    await ensureBootstrapAdmin();
   } catch (error) {
-    console.error('[job] Failed to start message cleanup job:', error);
+    console.error('[admin] Failed to initialize bootstrap admin:', error);
   }
-});
+
+  httpServer.listen(PORT, async () => {
+    console.log(`kryptic backend is running on port ${PORT}`);
+    console.log(`cors origin: ${process.env['CORS_ORIGIN']}`);
+
+    try {
+      await startMessageCleanupJob();
+    } catch (error) {
+      console.error('[job] Failed to start message cleanup job:', error);
+    }
+  });
+}
+
+void startServer();

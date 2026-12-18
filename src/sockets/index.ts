@@ -4,6 +4,7 @@ import { messageService } from '../services/message.service.js';
 import { userService } from '../services/user.service.js';
 import userDB from '../db/queries/user.queries.js';
 import { authEvents } from '../events/auth.events.js';
+import { bindSocketServer } from './emitter.js';
 
 type UserStatus = 'online' | 'offline' | 'busy' | 'away';
 
@@ -67,6 +68,7 @@ async function authenticate(
  * Initialize all Socket.io namespaces and event handlers.
  */
 export function initSockets(io: Server): void {
+  bindSocketServer(io);
   io.use(authenticate);
 
   const socketsByUser = new Map<string, Set<AuthenticatedSocket>>();
@@ -124,6 +126,7 @@ export function initSockets(io: Server): void {
           senderKey?: string;
           iv: string;
           authTag: string;
+          resentFromMessageId?: string;
           mediaId?: string;
           mediaType?: 'image' | 'video' | 'audio';
         },
@@ -131,16 +134,22 @@ export function initSockets(io: Server): void {
       ) => {
         const senderId = socket.userId as string;
         try {
-          const message = await messageService.sendMessage(senderId, {
-            receiver_id: payload.receiverId,
-            content: payload.content,
-            session_key: payload.sessionKey,
-            ...(payload.senderKey !== undefined && { sender_key: payload.senderKey }),
-            iv: payload.iv,
-            auth_tag: payload.authTag,
-            ...(payload.mediaId !== undefined && { media_id: payload.mediaId }),
-            ...(payload.mediaType !== undefined && { media_type: payload.mediaType }),
-          });
+          const { message, resolvedResendRequests } = await messageService.sendMessage(
+            senderId,
+            {
+              receiver_id: payload.receiverId,
+              content: payload.content,
+              session_key: payload.sessionKey,
+              ...(payload.senderKey !== undefined && { sender_key: payload.senderKey }),
+              ...(payload.resentFromMessageId !== undefined && {
+                resent_from_message_id: payload.resentFromMessageId,
+              }),
+              iv: payload.iv,
+              auth_tag: payload.authTag,
+              ...(payload.mediaId !== undefined && { media_id: payload.mediaId }),
+              ...(payload.mediaType !== undefined && { media_type: payload.mediaType }),
+            },
+          );
 
           const room = [senderId, payload.receiverId].sort().join(':');
 
@@ -155,6 +164,15 @@ export function initSockets(io: Server): void {
             message,
             conversationId: room,
           });
+
+          // Tell both sides that any pending resend request for this message
+          // has been fulfilled (the recipient updates the old bubble, the
+          // sender's other tabs drop it from their pending list).
+          for (const request of resolvedResendRequests) {
+            const event = { request };
+            io.to(`user:${request.requester_id}`).emit('resend_request_resolved', event);
+            io.to(`user:${request.sender_id}`).emit('resend_request_resolved', event);
+          }
 
           callback?.({ ok: true, messageId: message.id });
         } catch (error) {

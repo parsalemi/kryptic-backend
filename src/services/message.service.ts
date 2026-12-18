@@ -1,8 +1,24 @@
 import { EncryptionService } from '../encryption.service.js';
-import { Message, MessageCreateDTO, MessageMarkReadDTO } from '../models/message.model.js';
+import {
+  Message,
+  MessageCreateDTO,
+  MessageMarkReadDTO,
+  ResendRequestDTO,
+  ResendRequestRow,
+  ResendRequestStatus,
+} from '../models/message.model.js';
 import messageDB from '../db/queries/message.queries.js';
+import resendRequestDB, {
+  normalizeResendRequestStatus,
+} from '../db/queries/resend-request.queries.js';
 import userDB from '../db/queries/user.queries.js';
 import { MediaService } from './media.service.js';
+
+export interface SendMessageResult {
+  message: Message;
+  /** Pending resend requests fulfilled by this resent message. */
+  resolvedResendRequests: ResendRequestDTO[];
+}
 
 export class MessageService {
   private readonly encryption: EncryptionService;
@@ -24,7 +40,7 @@ export class MessageService {
   async sendMessage(
     senderId: string,
     dto: Omit<MessageCreateDTO, 'sender_id'>,
-  ): Promise<Message> {
+  ): Promise<SendMessageResult> {
     const { receiver_id: receiverId } = dto;
 
     // Verify recipient exists and has a public key (needed for the client to have encrypted)
@@ -34,6 +50,19 @@ export class MessageService {
     }
     if (!receiver.public_key) {
       throw new Error('Recipient has no public key');
+    }
+
+    // A resend must point at an original message from this sender to the same
+    // recipient, otherwise it could be used to fudge resend-request state.
+    let resentSource: Message | undefined;
+    if (dto.resent_from_message_id) {
+      resentSource = await messageDB.getMessageById(dto.resent_from_message_id);
+      if (!resentSource) {
+        throw new Error('The original message is no longer available to resend');
+      }
+      if (resentSource.sender_id !== senderId || resentSource.receiver_id !== receiverId) {
+        throw new Error('You can only resend your own message to the same recipient');
+      }
     }
 
     // Only the uploader can attach a file, and the path is built by the server
@@ -49,6 +78,7 @@ export class MessageService {
       content: dto.content,
       session_key: dto.session_key,
       ...(dto.sender_key !== undefined && { sender_key: dto.sender_key }),
+      ...(resentSource !== undefined && { resent_from_message_id: resentSource.id }),
       iv: dto.iv,
       auth_tag: dto.auth_tag,
       ...(claimedMedia !== undefined && {
@@ -68,7 +98,13 @@ export class MessageService {
       throw new Error('Failed to create message');
     }
 
-    return message;
+    let resolvedResendRequests: ResendRequestDTO[] = [];
+    if (resentSource) {
+      const resolved = await resendRequestDB.markSentForMessage(resentSource.id, senderId);
+      resolvedResendRequests = resolved.map((row) => this.toResendRequestDto(row));
+    }
+
+    return { message, resolvedResendRequests };
   }
 
   /**
@@ -151,7 +187,8 @@ export class MessageService {
     // encrypted files so expired conversations do not leave attachments behind.
     const mediaPaths = await messageDB.getExpiredMediaPaths();
     const deletedCount = await messageDB.cleanOldMessages();
-    await this.deleteMediaFiles(mediaPaths);
+    const stillReferenced = new Set(await messageDB.getActiveMediaPaths(mediaPaths));
+    await this.deleteMediaFiles(mediaPaths.filter((mediaPath) => !stillReferenced.has(mediaPath)));
     return deletedCount;
   }
 
@@ -168,7 +205,113 @@ export class MessageService {
     }
 
     await messageDB.softDeleteMessage(messageId);
-    await this.deleteMediaFiles([message.media_path]);
+    await resendRequestDB.dismissForMessage(messageId);
+    if (message.media_path) {
+      const stillReferenced = await messageDB.getActiveMediaPaths([message.media_path]);
+      if (stillReferenced.length === 0) {
+        await this.deleteMediaFiles([message.media_path]);
+      }
+    }
+  }
+
+  /* --------------------------- Resend requests --------------------------- */
+
+  /**
+   * Ask the sender to re-encrypt a message for the requester's current public
+   * key. The requester must be the original recipient and must already have a
+   * current public key (so the sender has something to encrypt for).
+   */
+  async requestResend(messageId: string, requesterId: string): Promise<ResendRequestDTO> {
+    const message = await messageDB.getMessageById(messageId);
+    if (!message) {
+      throw new Error('This message is no longer available to resend');
+    }
+    if (message.receiver_id !== requesterId) {
+      throw new Error('You can only ask to resend messages sent to you');
+    }
+
+    const requester = await userDB.getUserById(requesterId);
+    if (!requester?.public_key) {
+      throw new Error('Generate a new key pair before asking for a resend');
+    }
+
+    const row = await resendRequestDB.upsertPending({
+      message_id: message.id,
+      requester_id: requesterId,
+      sender_id: message.sender_id,
+    });
+    if (!row) {
+      throw new Error('Failed to create the resend request');
+    }
+    return this.toResendRequestDto(row, message);
+  }
+
+  /** Pending requests addressed to the authenticated sender, newest source included. */
+  async listPendingResendRequests(senderId: string): Promise<ResendRequestDTO[]> {
+    const rows = await resendRequestDB.listPendingForSender(senderId);
+    return this.attachSourceMessages(rows, true);
+  }
+
+  /** Requests created by the authenticated recipient, used to show status badges. */
+  async listRequestedResendRequests(requesterId: string): Promise<ResendRequestDTO[]> {
+    const rows = await resendRequestDB.listForRequester(requesterId);
+    return this.attachSourceMessages(rows, false);
+  }
+
+  /** Sender declines a pending request (it can be asked again later). */
+  async dismissResendRequest(requestId: string, senderId: string): Promise<ResendRequestDTO> {
+    const existing = await resendRequestDB.getById(requestId);
+    if (!existing) {
+      throw new Error('Resend request not found');
+    }
+    if (existing.sender_id !== senderId) {
+      throw new Error('Not authorized to update this resend request');
+    }
+
+    const row =
+      existing.status === 'pending'
+        ? ((await resendRequestDB.markDismissed(requestId, senderId)) ?? undefined)
+        : await resendRequestDB.getById(requestId);
+    if (!row) {
+      throw new Error('Failed to update the resend request');
+    }
+    const message = await messageDB.getMessageById(row.message_id);
+    return this.toResendRequestDto(row, message);
+  }
+
+  private async attachSourceMessages(
+    rows: ResendRequestRow[],
+    onlyActiveMessages: boolean,
+  ): Promise<ResendRequestDTO[]> {
+    const ids = Array.from(new Set(rows.map((row) => row.message_id)));
+    const messages = await messageDB.getMessagesByIds(ids);
+    const byId = new Map(messages.map((message) => [message.id, message]));
+    const result: ResendRequestDTO[] = [];
+    for (const row of rows) {
+      const message = byId.get(row.message_id);
+      if (onlyActiveMessages && (!message || message.is_deleted)) {
+        continue;
+      }
+      result.push(
+        this.toResendRequestDto(row, message && !message.is_deleted ? message : undefined),
+      );
+    }
+    return result;
+  }
+
+  private toResendRequestDto(row: ResendRequestRow, message?: Message): ResendRequestDTO {
+    return {
+      id: row.id,
+      message_id: row.message_id,
+      requester_id: row.requester_id,
+      requester_username: row.requester_username ?? null,
+      sender_id: row.sender_id,
+      status: normalizeResendRequestStatus(row.status) as ResendRequestStatus,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      resolved_at: row.resolved_at ?? null,
+      ...(message !== undefined && { message }),
+    };
   }
 
   private async deleteMediaFiles(

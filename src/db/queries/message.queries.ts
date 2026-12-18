@@ -71,6 +71,14 @@ function getUnreadMessages(userId: string): Promise<Message[]> {
     .orderBy('created_at', 'asc');
 }
 
+/** Fetch specific messages (including soft-deleted rows for status checks). */
+function getMessagesByIds(ids: string[]): Promise<Message[]> {
+  if (ids.length === 0) {
+    return Promise.resolve([]);
+  }
+  return knex('messages').whereIn('id', ids);
+}
+
 /**
  * O(1): primary-key lookup + update. Marks a message as read and stamps read_at.
  */
@@ -89,7 +97,8 @@ function markMessageAsRead(messageId: string): Promise<Message | undefined> {
 /**
  * Indexed cleanup: marks as soft-deleted any read message older than 30 minutes.
  * Uses the (is_read, read_at, is_deleted) partial index. No raw SQL — the cutoff
- * is computed in JavaScript and bound as a parameter.
+ * is computed in JavaScript and bound as a parameter. Messages with a pending
+ * resend request are kept so the sender still has something to resend.
  */
 function cleanOldMessages(): Promise<number> {
   const cutoff = new Date(Date.now() - MESSAGE_DELETE_AFTER_MINUTES * 60 * 1000);
@@ -97,6 +106,12 @@ function cleanOldMessages(): Promise<number> {
     .where('is_read', true)
     .where('read_at', '<', cutoff)
     .where('is_deleted', false)
+    .whereNotExists(
+      knex('resend_requests')
+        .select(knex.raw('1'))
+        .whereRaw('resend_requests.message_id = messages.id')
+        .where('resend_requests.status', 'pending'),
+    )
     .update({
       is_deleted: true,
       deleted_at: knex.fn.now(),
@@ -116,6 +131,31 @@ function getExpiredMediaPaths(): Promise<string[]> {
     .where('read_at', '<', cutoff)
     .where('is_deleted', false)
     .whereNotNull('media_path')
+    .whereNotExists(
+      knex('resend_requests')
+        .select(knex.raw('1'))
+        .whereRaw('resend_requests.message_id = messages.id')
+        .where('resend_requests.status', 'pending'),
+    )
+    .then((rows: Array<{ media_path: string | null }>) =>
+      rows
+        .map((row) => row.media_path)
+        .filter((mediaPath): mediaPath is string => !!mediaPath),
+    );
+}
+
+/**
+ * Subset of media paths still referenced by a non-deleted message, so deleting
+ * an old message never unlinks a file reused by a resent media message.
+ */
+function getActiveMediaPaths(mediaPaths: string[]): Promise<string[]> {
+  if (mediaPaths.length === 0) {
+    return Promise.resolve([]);
+  }
+  return knex('messages')
+    .distinct('media_path')
+    .whereIn('media_path', mediaPaths)
+    .where('is_deleted', false)
     .then((rows: Array<{ media_path: string | null }>) =>
       rows
         .map((row) => row.media_path)
@@ -154,9 +194,11 @@ export default {
   getMessagesBetweenUsers,
   getRecentMessagesForUser,
   getUnreadMessages,
+  getMessagesByIds,
   markMessageAsRead,
   cleanOldMessages,
   getExpiredMediaPaths,
+  getActiveMediaPaths,
   softDeleteMessage,
   createMessage,
 };

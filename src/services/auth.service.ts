@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import jwt from 'jsonwebtoken';
 import { DEFAULT_AVATAR_ID, toAvatarId } from '../configs/avatars.js';
 import { JWTService, TokenPayload } from '../configs/jwt.js';
-import { UserLoginDTO, UserCreateDTO, User, AuthUserDTO } from '../models/user.model.js';
+import { UserLoginDTO, UserCreateDTO, User, AuthUserDTO, isUserRole } from '../models/user.model.js';
 import {
   AuthenticatedResponse,
   EnableTwoFactorResponse,
@@ -41,6 +41,7 @@ export class AuthService {
       username: data.username,
       password: passwordHash,
       public_key: data.public_key,
+      role: 'user',
       token_version: 0,
       two_factor_enabled: false,
       two_factor_secret: setup.secret,
@@ -237,6 +238,7 @@ export class AuthService {
     const payload: TokenPayload = {
       userId: user.id,
       username: user.username,
+      role: user.role,
       tokenVersion: user.token_version,
     };
 
@@ -281,6 +283,7 @@ export class AuthService {
       username: user.username,
       public_key: user.public_key,
       avatar_id: toAvatarId(user.avatar_id),
+      role: isUserRole(user.role) ? user.role : 'user',
       status: user.status,
       two_factor_enabled: user.two_factor_enabled || false,
     };
@@ -313,6 +316,7 @@ export class AuthService {
     const newPayload: TokenPayload = {
       userId: user.id,
       username: user.username,
+      role: user.role,
       tokenVersion: user.token_version,
     };
 
