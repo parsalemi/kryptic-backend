@@ -7,7 +7,7 @@ const router = Router();
 
 /**
  * Upload an already-encrypted media file.
- * Query: ?type=image|video|audio
+ * Query: ?type=image|video|audio|file
  * Body: application/octet-stream ciphertext.
  */
 router.post(

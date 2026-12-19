@@ -1,4 +1,4 @@
-export type MediaType = 'image' | 'video' | 'audio';
+export type MediaType = 'image' | 'video' | 'audio' | 'file';
 
 /** Result returned by POST /api/media after the encrypted file is stored. */
 export interface MediaUploadResult {
