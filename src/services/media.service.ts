@@ -42,7 +42,7 @@ export class MediaService {
     type: unknown,
   ): Promise<MediaUploadResult> {
     if (!isMediaType(type)) {
-      throw new MediaError('Media type must be image, video or audio.');
+      throw new MediaError('Media type must be image, video, audio or file.');
     }
     if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length === 0) {
       throw new MediaError('Encrypted media payload is empty.');
@@ -71,7 +71,7 @@ export class MediaService {
       throw new MediaError('Invalid media id.');
     }
     if (!isMediaType(type)) {
-      throw new MediaError('Media type must be image, video or audio.');
+      throw new MediaError('Media type must be image, video, audio or file.');
     }
 
     const relativePath = path.posix.join(

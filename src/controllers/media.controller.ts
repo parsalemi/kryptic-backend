@@ -6,11 +6,11 @@ import { mediaService } from '../services/media.service.js';
 
 export class MediaController {
   /**
-   * POST /media?type=image|video|audio
+   * POST /media?type=image|video|audio|file
    *
    * Body is the client-encrypted file bytes (`application/octet-stream`).
    * The server stores opaque ciphertext and returns the id needed to attach it
-   * to a message. Media keys never leave the client in plaintext.
+   * to a message. Attachment keys never leave the client in plaintext.
    */
   async upload(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -23,7 +23,7 @@ export class MediaController {
       const type = req.query['type'];
       if (!isMediaType(type)) {
         res.status(400).json({
-          message: 'Query parameter "type" must be image, video or audio.',
+          message: 'Query parameter "type" must be image, video, audio or file.',
         });
         return;
       }

@@ -97,7 +97,7 @@ All routes are mounted under `/api`:
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/2fa/verify`, `POST /auth/2fa/enable`, `POST /auth/refresh`, `POST /auth/logout` |
 | Users | `GET/PUT /users/me`, `GET /users/:id`, `GET /users/:id/public-key`, `GET /users/search?username=`, `POST /users/status` |
 | Messages | `POST /messages`, `GET /messages/conversations`, `GET /messages/unread`, `GET /messages/:userId`, `POST /messages/:id/read`, `POST /messages/:id/resend-request`, `GET /messages/resend-requests`, `GET /messages/resend-requests/requested`, `POST /messages/resend-requests/:requestId/dismiss` |
-| Media | `POST /media?type=image\|video\|audio` (raw encrypted bytes), `GET /media/:id` (participants only) |
+| Media | `POST /media?type=image\|video\|audio\|file` (raw encrypted bytes), `GET /media/:id` (participants only) |
 | Admin | `GET /admin/stats`, `GET /admin/system`, `GET/POST /admin/users?search=&limit=&offset=`, `DELETE /admin/users/:id`, `PATCH /admin/users/:id/role`, `PUT /admin/users/:id/public-key`, `GET /admin/messages?limit=&offset=` |
 
 Admin routes require a valid access token whose database role is `admin` or
@@ -179,8 +179,11 @@ as soft-deleted rows for the admin messages view:
 
 The browser encrypts each attachment with AES-256-GCM and uploads only the
 ciphertext. The server stores files in `uploads/media/<uploaderId>/<mediaId>.bin`
-and records the path on the message row. The media key/IV/name/MIME travel
-inside the already-encrypted message content, so the server cannot read them.
+and records the path on the message row. Accepted type values are `image`,
+`video`, `audio`, and `file` (generic safe documents, archives, and binaries;
+the client-side picker restricts uploads to an allowlist). The attachment
+key/IV/name/MIME travel inside the already-encrypted message content, so the
+server cannot read them.
 `GET /media/:id` authorizes the caller against the owning active message and
 returns 404 to anyone else. Only `uploads/profile` is served statically; the
 media tree is not publicly reachable. Read and unread messages are permanently

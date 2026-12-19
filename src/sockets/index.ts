@@ -128,7 +128,7 @@ export function initSockets(io: Server): void {
           authTag: string;
           resentFromMessageId?: string;
           mediaId?: string;
-          mediaType?: 'image' | 'video' | 'audio';
+          mediaType?: 'image' | 'video' | 'audio' | 'file';
         },
         callback?: (result: { ok: boolean; messageId?: string; error?: string }) => void,
       ) => {

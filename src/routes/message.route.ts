@@ -25,7 +25,7 @@ const sendMessageValidation = [
   body('mediaType')
     .optional()
     .isIn([...MEDIA.TYPES])
-    .withMessage('mediaType must be image, video or audio'),
+    .withMessage('mediaType must be image, video, audio or file'),
 ];
 
 /**
