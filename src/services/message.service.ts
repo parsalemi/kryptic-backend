@@ -153,7 +153,7 @@ export class MessageService {
 
   /**
    * Mark a message as read. After this, the message becomes eligible for
-   * deletion 30 minutes later via cleanOldMessages().
+   * permanent deletion 30 minutes later via purgeExpiredMessages().
    * O(1) primary-key update.
    */
   async markMessageAsRead(data: MessageMarkReadDTO): Promise<Message> {
@@ -179,21 +179,23 @@ export class MessageService {
   }
 
   /**
-   * Soft-delete messages that have been read for more than 30 minutes.
-   * Call this periodically (e.g. via a cron job) to purge old messages.
+   * Permanently delete messages that were read more than 30 minutes ago,
+   * unread messages older than 7 days, and any leftover soft-deleted rows.
+   * Call this periodically (e.g. via a cron job) to purge expired messages.
    */
-  async deleteReadMessagesOlderThan30Minutes(): Promise<number> {
-    // Capture media paths before the rows are soft-deleted, then remove the
+  async purgeExpiredMessages(): Promise<number> {
+    // Capture media paths before the rows are deleted, then remove the
     // encrypted files so expired conversations do not leave attachments behind.
     const mediaPaths = await messageDB.getExpiredMediaPaths();
-    const deletedCount = await messageDB.cleanOldMessages();
+    const deletedCount = await messageDB.purgeExpiredMessages();
     const stillReferenced = new Set(await messageDB.getActiveMediaPaths(mediaPaths));
     await this.deleteMediaFiles(mediaPaths.filter((mediaPath) => !stillReferenced.has(mediaPath)));
     return deletedCount;
   }
 
   /**
-   * Soft-delete a single message by id (recipient or sender can trigger).
+   * Permanently delete a single message by id (recipient or sender can trigger).
+   * Any resend requests for the message are removed by the foreign-key cascade.
    */
   async deleteMessage(messageId: string, userId: string): Promise<void> {
     const message = await messageDB.getMessageById(messageId);
@@ -204,8 +206,7 @@ export class MessageService {
       throw new Error('Not authorized to delete this message');
     }
 
-    await messageDB.softDeleteMessage(messageId);
-    await resendRequestDB.dismissForMessage(messageId);
+    await messageDB.hardDeleteMessage(messageId);
     if (message.media_path) {
       const stillReferenced = await messageDB.getActiveMediaPaths([message.media_path]);
       if (stillReferenced.length === 0) {

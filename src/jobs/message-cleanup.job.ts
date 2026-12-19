@@ -5,7 +5,8 @@ const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // every 5 minutes
 let timer: NodeJS.Timeout | null = null;
 
 /**
- * Start the periodic job that soft-deletes messages read more than 30 minutes ago.
+ * Start the periodic job that permanently deletes messages read more than
+ * 30 minutes ago and unread messages older than 7 days.
  * Call this once when the server starts.
  */
 export async function startMessageCleanupJob(): Promise<void> {
@@ -17,9 +18,9 @@ export async function startMessageCleanupJob(): Promise<void> {
 
   timer = setInterval(async () => {
     try {
-      const deletedCount = await messageService.deleteReadMessagesOlderThan30Minutes();
+      const deletedCount = await messageService.purgeExpiredMessages();
       if (deletedCount > 0) {
-        console.log(`[job] soft-deleted ${deletedCount} old read messages`);
+        console.log(`[job] permanently deleted ${deletedCount} expired messages`);
       }
     } catch (error) {
       console.error('[job] message cleanup error:', error);
@@ -28,7 +29,7 @@ export async function startMessageCleanupJob(): Promise<void> {
 
   // Run once immediately on start (errors are logged, not thrown)
   try {
-    await messageService.deleteReadMessagesOlderThan30Minutes();
+    await messageService.purgeExpiredMessages();
   } catch (error) {
     console.error('[job] initial message cleanup error:', error);
   }

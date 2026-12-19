@@ -91,18 +91,6 @@ function markSentForMessage(
     .returning('*');
 }
 
-/** Close pending requests when the source message is deleted by a user. */
-function dismissForMessage(messageId: string): Promise<number> {
-  return knex('resend_requests')
-    .where('message_id', messageId)
-    .where('status', 'pending')
-    .update({
-      status: 'dismissed',
-      resolved_at: knex.fn.now(),
-      updated_at: knex.fn.now(),
-    });
-}
-
 function normalizeStatus(status: string): ResendRequestStatus {
   if (status === 'sent' || status === 'dismissed') {
     return status;
@@ -119,5 +107,4 @@ export default {
   upsertPending,
   markDismissed,
   markSentForMessage,
-  dismissForMessage,
 };
