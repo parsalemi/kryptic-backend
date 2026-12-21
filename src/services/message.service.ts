@@ -12,6 +12,7 @@ import resendRequestDB, {
   normalizeResendRequestStatus,
 } from '../db/queries/resend-request.queries.js';
 import userDB from '../db/queries/user.queries.js';
+import { ApiError } from '../utils/api-error.js';
 import { MediaService } from './media.service.js';
 
 export interface SendMessageResult {
@@ -38,20 +39,28 @@ export class MessageService {
 
     const receiver = await userDB.getUserById(receiverId);
     if (!receiver) {
-      throw new Error('Recipient not found');
+      throw new ApiError(404, 'RECIPIENT_NOT_FOUND', 'Recipient not found');
     }
     if (!receiver.public_key) {
-      throw new Error('Recipient has no public key');
+      throw new ApiError(400, 'RECIPIENT_NO_PUBLIC_KEY', 'Recipient has no public key');
     }
 
     let resentSource: Message | undefined;
     if (dto.resent_from_message_id) {
       resentSource = await messageDB.getMessageById(dto.resent_from_message_id);
       if (!resentSource) {
-        throw new Error('The original message is no longer available to resend');
+        throw new ApiError(
+          404,
+          'ORIGINAL_UNAVAILABLE',
+          'The original message is no longer available to resend',
+        );
       }
       if (resentSource.sender_id !== senderId || resentSource.receiver_id !== receiverId) {
-        throw new Error('You can only resend your own message to the same recipient');
+        throw new ApiError(
+          403,
+          'RESEND_OWN_ONLY',
+          'You can only resend your own message to the same recipient',
+        );
       }
     }
 
@@ -131,10 +140,14 @@ export class MessageService {
 
     const message = await messageDB.getMessageById(messageId);
     if (!message) {
-      throw new Error('Message not found');
+      throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Message not found');
     }
     if (message.receiver_id !== readerId) {
-      throw new Error('Only the recipient can mark a message as read');
+      throw new ApiError(
+        403,
+        'ONLY_RECIPIENT_MARK_READ',
+        'Only the recipient can mark a message as read',
+      );
     }
     if (message.is_read) {
       return message;
@@ -160,10 +173,14 @@ export class MessageService {
   async deleteMessage(messageId: string, userId: string): Promise<void> {
     const message = await messageDB.getMessageById(messageId);
     if (!message) {
-      throw new Error('Message not found');
+      throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Message not found');
     }
     if (message.sender_id !== userId && message.receiver_id !== userId) {
-      throw new Error('Not authorized to delete this message');
+      throw new ApiError(
+        403,
+        'NOT_AUTHORIZED_DELETE_MESSAGE',
+        'Not authorized to delete this message',
+      );
     }
 
     await messageDB.hardDeleteMessage(messageId);
@@ -178,15 +195,27 @@ export class MessageService {
   async requestResend(messageId: string, requesterId: string): Promise<ResendRequestDTO> {
     const message = await messageDB.getMessageById(messageId);
     if (!message) {
-      throw new Error('This message is no longer available to resend');
+      throw new ApiError(
+        404,
+        'RESEND_UNAVAILABLE',
+        'This message is no longer available to resend',
+      );
     }
     if (message.receiver_id !== requesterId) {
-      throw new Error('You can only ask to resend messages sent to you');
+      throw new ApiError(
+        403,
+        'RESEND_OWN_MESSAGES_ONLY',
+        'You can only ask to resend messages sent to you',
+      );
     }
 
     const requester = await userDB.getUserById(requesterId);
     if (!requester?.public_key) {
-      throw new Error('Generate a new key pair before asking for a resend');
+      throw new ApiError(
+        400,
+        'GENERATE_KEY_BEFORE_RESEND',
+        'Generate a new key pair before asking for a resend',
+      );
     }
 
     const row = await resendRequestDB.upsertPending({
@@ -213,10 +242,14 @@ export class MessageService {
   async dismissResendRequest(requestId: string, senderId: string): Promise<ResendRequestDTO> {
     const existing = await resendRequestDB.getById(requestId);
     if (!existing) {
-      throw new Error('Resend request not found');
+      throw new ApiError(404, 'RESEND_REQUEST_NOT_FOUND', 'Resend request not found');
     }
     if (existing.sender_id !== senderId) {
-      throw new Error('Not authorized to update this resend request');
+      throw new ApiError(
+        403,
+        'NOT_AUTHORIZED_UPDATE_RESEND',
+        'Not authorized to update this resend request',
+      );
     }
 
     const row =

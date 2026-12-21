@@ -22,6 +22,7 @@ import {
   hashRecoveryCode,
 } from './recovery-code.service.js';
 import { authEvents } from '../events/auth.events.js';
+import { ApiError, isUniqueViolation } from '../utils/api-error.js';
 
 export class AuthService {
   private readonly SALT_ROUNDS = 12;
@@ -29,28 +30,35 @@ export class AuthService {
   async register(data: UserCreateDTO): Promise<RegisterResponse> {
     const existingUsername = await userDB.getUserByUsername(data.username);
     if (existingUsername) {
-      throw new Error('Username already taken');
+      throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
     }
 
     const passwordHash = await bcrypt.hash(data.password, this.SALT_ROUNDS);
     const setup = await twoFactorService.generateSetup(data.username);
     const userId = uuidv4();
 
-    await userDB.registerUser({
-      id: userId,
-      username: data.username,
-      password: passwordHash,
-      public_key: data.public_key,
-      role: 'user',
-      token_version: 0,
-      two_factor_enabled: false,
-      two_factor_secret: setup.secret,
-      avatar_id: DEFAULT_AVATAR_ID,
-      status: 'online',
-      last_seen_at: new Date(),
-      created_at: new Date(),
-      updated_at: new Date()
-    });
+    try {
+      await userDB.registerUser({
+        id: userId,
+        username: data.username,
+        password: passwordHash,
+        public_key: data.public_key,
+        role: 'user',
+        token_version: 0,
+        two_factor_enabled: false,
+        two_factor_secret: setup.secret,
+        avatar_id: DEFAULT_AVATAR_ID,
+        status: 'online',
+        last_seen_at: new Date(),
+        created_at: new Date(),
+        updated_at: new Date()
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
+      }
+      throw error;
+    }
 
     const user = await userDB.getUserById(userId);
     if(!user) {
@@ -70,17 +78,21 @@ export class AuthService {
   async login(data: UserLoginDTO): Promise<LoginResponse> {
     const user = await userDB.getUserByUsername(data.username.trim());
     if(!user) {
-      throw new Error('Invalid credentials');
+      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid credentials');
     }
 
     const isValidPassword = await bcrypt.compare(data.password, user.password);
     if(!isValidPassword) {
-      throw new Error('Invalid credentials');
+      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid credentials');
     }
 
     if (user.two_factor_enabled) {
       if (!user.two_factor_secret) {
-        throw new Error('Two-factor authentication is not configured for this account');
+        throw new ApiError(
+          400,
+          'TWO_FACTOR_NOT_CONFIGURED',
+          'Two-factor authentication is not configured for this account',
+        );
       }
       return {
         requires_2fa: true,
@@ -116,11 +128,15 @@ export class AuthService {
     const userId = JWTService.verifyTwoFactorToken(challengeToken, '2fa-login');
     const user = await userDB.getUserById(userId);
     if (!user || !user.two_factor_enabled || !user.two_factor_secret) {
-      throw new Error('Two-factor authentication is not configured for this account');
+      throw new ApiError(
+        400,
+        'TWO_FACTOR_NOT_CONFIGURED',
+        'Two-factor authentication is not configured for this account',
+      );
     }
 
     if (!twoFactorService.verifyToken(code, user.two_factor_secret)) {
-      throw new Error('Invalid 2FA code');
+      throw new ApiError(401, 'INVALID_TWO_FACTOR_CODE', 'Invalid 2FA code');
     }
 
     return this.createSession(user, ipAddress, userAgent);
@@ -135,11 +151,15 @@ export class AuthService {
     const userId = JWTService.verifyTwoFactorToken(challengeToken, '2fa-setup');
     const user = await userDB.getUserById(userId);
     if (!user || !user.two_factor_secret) {
-      throw new Error('Two-factor setup has expired. Sign in again to restart it.');
+      throw new ApiError(
+        400,
+        'TWO_FACTOR_SETUP_EXPIRED',
+        'Two-factor setup has expired. Sign in again to restart it.',
+      );
     }
 
     if (!twoFactorService.verifyToken(code, user.two_factor_secret)) {
-      throw new Error('Invalid 2FA code');
+      throw new ApiError(401, 'INVALID_TWO_FACTOR_CODE', 'Invalid 2FA code');
     }
 
     await userDB.updateTwoFactor(user.id, {
@@ -149,7 +169,7 @@ export class AuthService {
 
     const updated = await userDB.getUserById(user.id);
     if (!updated) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
     const recoveryCodes = await this.replaceRecoveryCodes(updated.id);
@@ -168,12 +188,12 @@ export class AuthService {
   ): Promise<RecoveryCodesResponse> {
     const user = await userDB.getUserById(userId);
     if (!user) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
     const isValidPassword = await bcrypt.compare(password, user.password);
     if (!isValidPassword) {
-      throw new Error('Invalid password');
+      throw new ApiError(400, 'INVALID_PASSWORD', 'Invalid password');
     }
 
     return { recovery_codes: await this.replaceRecoveryCodes(user.id) };
@@ -186,12 +206,12 @@ export class AuthService {
     const codeHash = hashRecoveryCode(recoveryCode);
     const record = await recoveryDB.getUnusedByHash(codeHash);
     if (!record) {
-      throw new Error('Invalid username or recovery code');
+      throw new ApiError(400, 'INVALID_RECOVERY', 'Invalid username or recovery code');
     }
 
     const user = await userDB.getUserById(record.user_id);
     if (!user || user.username !== username.trim()) {
-      throw new Error('Invalid username or recovery code');
+      throw new ApiError(400, 'INVALID_RECOVERY', 'Invalid username or recovery code');
     }
 
     return {
@@ -202,7 +222,14 @@ export class AuthService {
   async resetPassword(resetToken: string, newPassword: string): Promise<void> {
     const { userId, codeId } = JWTService.verifyPasswordResetToken(resetToken);
     const passwordHash = await bcrypt.hash(newPassword, this.SALT_ROUNDS);
-    await recoveryDB.consumeAndResetPassword(userId, codeId, passwordHash);
+    try {
+      await recoveryDB.consumeAndResetPassword(userId, codeId, passwordHash);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Recovery code already used') {
+        throw new ApiError(400, 'RECOVERY_CODE_ALREADY_USED', 'Recovery code already used');
+      }
+      throw error;
+    }
     authEvents.emitCredentialsChanged(userId);
   }
 
@@ -276,16 +303,16 @@ export class AuthService {
 
     const session = await sessionDB.isSessionExistsAndValid(refreshToken);
     if(!session) {
-      throw new Error('Invalid or expired refresh token');
+      throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Invalid or expired refresh token');
     }
 
     const user = await userDB.getUserById(payload.userId);
     if(!user) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
     if (payload.tokenVersion !== user.token_version) {
-      throw new Error('Invalid or expired refresh token');
+      throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Invalid or expired refresh token');
     }
 
     const newPayload: TokenPayload = {

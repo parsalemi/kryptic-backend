@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { UserService } from '../services/user.service.js';
+import { sendError } from '../utils/api-error.js';
 
 export class UserController {
   private readonly userService: UserService;
@@ -12,13 +13,13 @@ export class UserController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const user = await this.userService.getSelfProfile(userId);
       if (!user) {
-        res.status(404).json({ message: 'User not found' });
+        sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
       }
 
@@ -32,13 +33,13 @@ export class UserController {
     try {
       const { userId } = req.params;
       if (!userId) {
-        res.status(400).json({ message: 'User ID required' });
+        sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
 
       const user = await this.userService.getPublicProfile(userId as string);
       if (!user) {
-        res.status(404).json({ message: 'User not found' });
+        sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
       }
 
@@ -52,13 +53,13 @@ export class UserController {
     try {
       const { userId } = req.params;
       if (!userId) {
-        res.status(400).json({ message: 'User ID required' });
+        sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
 
       const result = await this.userService.getPublicKey(userId as string);
       if (!result) {
-        res.status(404).json({ message: 'User not found' });
+        sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
       }
 
@@ -72,19 +73,19 @@ export class UserController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const { username } = req.query;
       if (!username || typeof username !== 'string') {
-        res.status(400).json({ message: 'Username query parameter required' });
+        sendError(res, 400, 'USERNAME_QUERY_REQUIRED', 'Username query parameter required');
         return;
       }
 
       const user = await this.userService.findUserByUsername(username, userId);
       if (!user) {
-        res.status(404).json({ message: 'User not found' });
+        sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
       }
 
@@ -98,7 +99,7 @@ export class UserController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
@@ -110,23 +111,12 @@ export class UserController {
         avatar_id,
       });
       if (!user) {
-        res.status(404).json({ message: 'User not found' });
+        sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
       }
 
       res.status(200).json({ user });
     } catch (error) {
-      if (error instanceof Error && error.message === 'Unknown avatar') {
-        res.status(400).json({ message: error.message });
-        return;
-      }
-      if (
-        error instanceof Error &&
-        (error.message.includes('already taken') || error.message.includes('already exists'))
-      ) {
-        res.status(409).json({ message: error.message });
-        return;
-      }
       next(error);
     }
   }
@@ -135,14 +125,14 @@ export class UserController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const { status } = req.body;
       const validStatuses: string[] = ['online', 'offline', 'busy', 'away'];
       if (!status || !validStatuses.includes(status)) {
-        res.status(400).json({ message: 'Valid status required' });
+        sendError(res, 400, 'STATUS_INVALID', 'Status must be online, offline, busy or away');
         return;
       }
 

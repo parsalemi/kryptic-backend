@@ -12,6 +12,7 @@ import adminDB, {
 import userDB from '../db/queries/user.queries.js';
 import knex from '../db/knex.js';
 import { generateId } from '../utils/helpers.js';
+import { ApiError, isUniqueViolation } from '../utils/api-error.js';
 import { mediaService } from './media.service.js';
 
 const SALT_ROUNDS = 12;
@@ -177,20 +178,18 @@ function normalizePublicKey(input: string): string {
     /-----BEGIN (RSA )?PUBLIC KEY-----/.test(pem) &&
     /-----END (RSA )?PUBLIC KEY-----/.test(pem);
   if (!hasPublicKeyFrame) {
-    throw new Error(
-      'Public key must be a PEM public key (-----BEGIN PUBLIC KEY----- ... -----END PUBLIC KEY-----)',
-    );
+    throw new ApiError(400, 'PUBLIC_KEY_NOT_PEM', 'Public key is not a valid PEM key');
   }
 
   let publicKey;
   try {
     publicKey = createPublicKey(pem);
   } catch {
-    throw new Error('Public key is not a valid PEM key');
+    throw new ApiError(400, 'PUBLIC_KEY_NOT_PEM', 'Public key is not a valid PEM key');
   }
 
   if (publicKey.asymmetricKeyType !== 'rsa') {
-    throw new Error('Public key must be an RSA key');
+    throw new ApiError(400, 'PUBLIC_KEY_NOT_RSA', 'Public key must be an RSA key');
   }
 
   return pem;
@@ -251,21 +250,21 @@ export class AdminService {
   async createUser(actor: AdminActor, input: CreateUserInput): Promise<AdminUserDTO> {
     const username = input.username.trim();
     if (username.length < 3 || username.length > 50) {
-      throw new Error('Username must be 3-50 characters');
+      throw new ApiError(400, 'USERNAME_LENGTH', 'Username must be 3-50 characters');
     }
     if (input.password.length < 8) {
-      throw new Error('Password must be at least 8 characters');
+      throw new ApiError(400, 'PASSWORD_MIN', 'Password must be at least 8 characters');
     }
     if (input.role !== 'user' && input.role !== 'admin') {
-      throw new Error('Role must be user or admin');
+      throw new ApiError(400, 'ROLE_INVALID', 'Role must be user or admin');
     }
     if (input.role === 'admin' && actor.role !== 'super_admin') {
-      throw new Error('Only the super admin can add admins');
+      throw new ApiError(403, 'ONLY_SUPER_ADMIN_ADD_ADMINS', 'Only the super admin can add admins');
     }
 
     const existing = await userDB.getUserByUsername(username);
     if (existing) {
-      throw new Error('Username already taken');
+      throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
     }
 
     const publicKey = input.public_key?.trim()
@@ -288,10 +287,17 @@ export class AdminService {
       updated_at: now,
     };
 
-    await adminDB.insertUser(user);
+    try {
+      await adminDB.insertUser(user);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
+      }
+      throw error;
+    }
     const created = await adminDB.getUserForAdmin(user.id);
     if (!created) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
     console.log(`[users] created ${created.username} (${created.id})`);
     return toAdminUser(created);
@@ -300,14 +306,14 @@ export class AdminService {
   async updatePublicKey(userId: string, publicKeyInput: string): Promise<AdminUserDTO> {
     const user = await adminDB.getUserForAdmin(userId);
     if (!user) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
     const publicKey = normalizePublicKey(publicKeyInput);
     await adminDB.updateUser(userId, { public_key: publicKey });
     const updated = await adminDB.getUserForAdmin(userId);
     if (!updated) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
     if (publicKey !== user.public_key) {
       console.log(`[users] generated new keys for ${updated.username} (${userId})`);
@@ -321,21 +327,25 @@ export class AdminService {
     role: UserRole,
   ): Promise<AdminUserDTO> {
     if (role !== 'user' && role !== 'admin') {
-      throw new Error('Role must be user or admin');
+      throw new ApiError(400, 'ROLE_INVALID', 'Role must be user or admin');
     }
     if (actor.role !== 'super_admin') {
-      throw new Error('Only the super admin can change roles');
+      throw new ApiError(403, 'ONLY_SUPER_ADMIN_CHANGE_ROLES', 'Only the super admin can change roles');
     }
     if (actor.userId === userId) {
-      throw new Error('You cannot change your own role');
+      throw new ApiError(400, 'CANNOT_CHANGE_OWN_ROLE', 'You cannot change your own role');
     }
 
     const user = await adminDB.getUserForAdmin(userId);
     if (!user) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
     if (user.role === 'super_admin') {
-      throw new Error('The super admin role is managed through ADMIN_USERNAME');
+      throw new ApiError(
+        400,
+        'SUPER_ADMIN_MANAGED',
+        'The super admin role is managed through ADMIN_USERNAME',
+      );
     }
 
     if (user.role !== role) {
@@ -344,25 +354,33 @@ export class AdminService {
 
     const updated = await adminDB.getUserForAdmin(userId);
     if (!updated) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
     return toAdminUser(updated);
   }
 
   async deleteUser(actor: AdminActor, userId: string): Promise<void> {
     if (actor.userId === userId) {
-      throw new Error('You cannot delete your own account');
+      throw new ApiError(400, 'CANNOT_DELETE_OWN_ACCOUNT', 'You cannot delete your own account');
     }
 
     const user = await adminDB.getUserForAdmin(userId);
     if (!user) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
     if ((user.role === 'admin' || user.role === 'super_admin') && actor.role !== 'super_admin') {
-      throw new Error('Only the super admin can remove admins');
+      throw new ApiError(
+        403,
+        'ONLY_SUPER_ADMIN_REMOVE_ADMINS',
+        'Only the super admin can remove admins',
+      );
     }
     if (user.role === 'super_admin') {
-      throw new Error('The super admin cannot be deleted');
+      throw new ApiError(
+        400,
+        'SUPER_ADMIN_CANNOT_BE_DELETED',
+        'The super admin cannot be deleted',
+      );
     }
 
     const mediaPaths = await adminDB.getMediaPathsForUser(userId);

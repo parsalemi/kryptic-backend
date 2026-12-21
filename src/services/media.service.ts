@@ -7,18 +7,16 @@ import type {
   ClaimedMedia,
   MediaUploadResult,
 } from '../models/media.model.js';
+import { ApiError } from '../utils/api-error.js';
 
 const UPLOAD_ROOT = path.resolve(process.cwd(), MEDIA.UPLOAD_ROOT);
 const MEDIA_ROOT = path.join(UPLOAD_ROOT, MEDIA.STORAGE_DIR);
 const MEDIA_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export class MediaError extends Error {
-  constructor(
-    message: string,
-    readonly status: number = 400,
-  ) {
-    super(message);
+export class MediaError extends ApiError {
+  constructor(status: number, code: string, message: string) {
+    super(status, code, message);
     this.name = 'MediaError';
   }
 }
@@ -30,15 +28,20 @@ export class MediaService {
     type: unknown,
   ): Promise<MediaUploadResult> {
     if (!isMediaType(type)) {
-      throw new MediaError('Media type must be image, video, audio or file.');
+      throw new MediaError(
+        400,
+        'MEDIA_TYPE_INVALID',
+        'Media type must be image, video, audio or file.',
+      );
     }
     if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length === 0) {
-      throw new MediaError('Encrypted media payload is empty.');
+      throw new MediaError(400, 'MEDIA_EMPTY', 'Encrypted media payload is empty.');
     }
     if (fileBuffer.length > MEDIA.MAX_FILE_SIZE_BYTES) {
       throw new MediaError(
-        `Media files must be ${Math.floor(MEDIA.MAX_FILE_SIZE_BYTES / (1024 * 1024))} MB or smaller.`,
         413,
+        'MEDIA_TOO_LARGE',
+        `Media files must be ${Math.floor(MEDIA.MAX_FILE_SIZE_BYTES / (1024 * 1024))} MB or smaller.`,
       );
     }
 
@@ -52,10 +55,14 @@ export class MediaService {
 
   claimOwned(userId: string, mediaId: unknown, type: unknown): ClaimedMedia {
     if (typeof mediaId !== 'string' || !MEDIA_ID_PATTERN.test(mediaId)) {
-      throw new MediaError('Invalid media id.');
+      throw new MediaError(400, 'MEDIA_ID_INVALID', 'Invalid media id.');
     }
     if (!isMediaType(type)) {
-      throw new MediaError('Media type must be image, video, audio or file.');
+      throw new MediaError(
+        400,
+        'MEDIA_TYPE_INVALID',
+        'Media type must be image, video, audio or file.',
+      );
     }
 
     const relativePath = path.posix.join(
@@ -64,7 +71,7 @@ export class MediaService {
       `${mediaId}.bin`,
     );
     if (!existsSync(this.resolvePath(relativePath))) {
-      throw new MediaError('Media not found.', 404);
+      throw new MediaError(404, 'MEDIA_NOT_FOUND', 'Media not found.');
     }
 
     return { id: mediaId, type, relativePath };
@@ -73,7 +80,7 @@ export class MediaService {
   resolveAbsolutePath(relativePath: string): string {
     const absolutePath = this.resolvePath(relativePath);
     if (!existsSync(absolutePath)) {
-      throw new MediaError('Media not found.', 404);
+      throw new MediaError(404, 'MEDIA_NOT_FOUND', 'Media not found.');
     }
     return absolutePath;
   }
@@ -98,7 +105,7 @@ export class MediaService {
       absolutePath.startsWith(`${MEDIA_ROOT}${path.sep}`);
 
     if (!insideMediaRoot) {
-      throw new MediaError('Invalid media path.');
+      throw new MediaError(404, 'MEDIA_NOT_FOUND', 'Media not found.');
     }
     return absolutePath;
   }

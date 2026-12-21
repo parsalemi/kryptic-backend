@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { EncryptionService } from '../encryption.service.js';
+import { sendError } from '../utils/api-error.js';
 
 export class EncryptionMiddleware {
   private readonly encryption: EncryptionService;
@@ -19,7 +20,7 @@ export class EncryptionMiddleware {
     if (!encryptedSessionKey) missing.push('encryptedSessionKey');
 
     if (missing.length > 0) {
-      res.status(400).json({ message: `Missing required fields: ${missing.join(', ')}` });
+      sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
       return;
     }
 

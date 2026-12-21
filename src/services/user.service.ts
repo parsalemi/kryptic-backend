@@ -14,6 +14,7 @@ import {
 } from '../models/user.model.js';
 import userDB from '../db/queries/user.queries.js';
 import { generateId } from '../utils/helpers.js';
+import { ApiError, isUniqueViolation } from '../utils/api-error.js';
 
 const SALT_ROUNDS = 10;
 
@@ -87,7 +88,7 @@ export class UserService {
   ): Promise<void> {
     const user = await userDB.getUserById(userId);
     if (!user) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
     await userDB.updateStatus(user, status);
   }
@@ -98,7 +99,7 @@ export class UserService {
   ): Promise<SelfProfileDTO | null> {
     const user = await userDB.getUserById(userId);
     if (!user) {
-      throw new Error('User not found');
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
     const patch: Partial<
@@ -108,7 +109,7 @@ export class UserService {
     if (updates.username && updates.username !== user.username) {
       const existing = await userDB.getUserByUsername(updates.username);
       if (existing && existing.id !== userId) {
-        throw new Error('Username already taken');
+        throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
       }
       patch.username = updates.username;
     }
@@ -123,13 +124,20 @@ export class UserService {
 
     if (updates.avatar_id !== undefined && updates.avatar_id !== user.avatar_id) {
       if (updates.avatar_id !== null && !isAvatarId(updates.avatar_id)) {
-        throw new Error('Unknown avatar');
+        throw new ApiError(400, 'UNKNOWN_AVATAR', 'Unknown avatar');
       }
       patch.avatar_id = updates.avatar_id;
     }
 
     if (Object.keys(patch).length > 0) {
-      await userDB.updateProfile(userId, patch);
+      try {
+        await userDB.updateProfile(userId, patch);
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
+        }
+        throw error;
+      }
       if (patch.public_key) {
         console.log(`[users] generated new keys for ${patch.username ?? user.username} (${userId})`);
       }
@@ -141,7 +149,7 @@ export class UserService {
   async createUser(data: UserCreateDTO): Promise<string> {
     const existingUsername = await userDB.getUserByUsername(data.username);
     if (existingUsername) {
-      throw new Error('Username already taken');
+      throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
     }
 
     const userId = generateId();

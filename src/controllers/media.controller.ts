@@ -3,37 +3,40 @@ import { MEDIA, isMediaType } from '../configs/media.js';
 import { AuthenticatedRequest } from '../middlewares/auth.middelware.js';
 import messageDB from '../db/queries/message.queries.js';
 import { mediaService } from '../services/media.service.js';
+import { sendError } from '../utils/api-error.js';
 
 export class MediaController {
   async upload(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as AuthenticatedRequest).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const type = req.query['type'];
       if (!isMediaType(type)) {
-        res.status(400).json({
-          message: 'Query parameter "type" must be image, video, audio or file.',
-        });
+        sendError(
+          res,
+          400,
+          'MEDIA_TYPE_QUERY_INVALID',
+          'Media type must be image, video, audio or file',
+        );
         return;
       }
 
       const body: unknown = req.body;
       if (!Buffer.isBuffer(body) || body.length === 0) {
-        res.status(400).json({
-          message: 'Send the encrypted file as an application/octet-stream body.',
-        });
+        sendError(res, 400, 'MEDIA_EMPTY', 'Encrypted media payload is empty');
         return;
       }
       if (body.length > MEDIA.MAX_FILE_SIZE_BYTES) {
-        res.status(413).json({
-          message: `Media files must be ${Math.floor(
-            MEDIA.MAX_FILE_SIZE_BYTES / (1024 * 1024),
-          )} MB or smaller.`,
-        });
+        sendError(
+          res,
+          413,
+          'MEDIA_TOO_LARGE',
+          `Media files must be ${Math.floor(MEDIA.MAX_FILE_SIZE_BYTES / (1024 * 1024))} MB or smaller`,
+        );
         return;
       }
 
@@ -48,13 +51,13 @@ export class MediaController {
     try {
       const userId = (req as AuthenticatedRequest).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const mediaId = req.params['mediaId'];
       if (typeof mediaId !== 'string' || !mediaId) {
-        res.status(400).json({ message: 'Media ID required' });
+        sendError(res, 400, 'MEDIA_ID_REQUIRED', 'Media ID required');
         return;
       }
 
@@ -63,7 +66,7 @@ export class MediaController {
         !message?.media_path ||
         (message.sender_id !== userId && message.receiver_id !== userId)
       ) {
-        res.status(404).json({ message: 'Media not found' });
+        sendError(res, 404, 'MEDIA_NOT_FOUND', 'Media not found');
         return;
       }
 

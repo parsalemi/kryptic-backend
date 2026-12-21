@@ -4,46 +4,7 @@ import {
   adminService,
   type CreateUserInput,
 } from '../services/admin.service.js';
-
-function handleAdminError(error: unknown, res: Response, next: NextFunction): void {
-  if (error instanceof Error) {
-    if (error.message === 'User not found') {
-      res.status(404).json({ message: error.message });
-      return;
-    }
-    if (error.message === 'Username already taken') {
-      res.status(409).json({ message: error.message });
-      return;
-    }
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      (error as { code?: unknown }).code === '23505'
-    ) {
-      res.status(409).json({ message: 'Username already taken' });
-      return;
-    }
-    if (
-      error.message.startsWith('Only the super admin')
-    ) {
-      res.status(403).json({ message: error.message });
-      return;
-    }
-    if (
-      error.message.startsWith('Public key') ||
-      error.message.startsWith('You cannot') ||
-      error.message.startsWith('The super admin') ||
-      error.message.startsWith('Username must') ||
-      error.message.startsWith('Password must') ||
-      error.message === 'Role must be user or admin'
-    ) {
-      res.status(400).json({ message: error.message });
-      return;
-    }
-  }
-  next(error);
-}
+import { sendError } from '../utils/api-error.js';
 
 function parsePagination(
   req: Request,
@@ -91,7 +52,7 @@ export class AdminController {
     try {
       const actor = (req as AuthenticatedRequest).user;
       if (!actor) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
       const username = typeof req.body.username === 'string' ? req.body.username : '';
@@ -108,7 +69,7 @@ export class AdminController {
       );
       res.status(201).json({ user });
     } catch (error) {
-      handleAdminError(error, res, next);
+      next(error);
     }
   }
 
@@ -117,11 +78,11 @@ export class AdminController {
       const actor = (req as AuthenticatedRequest).user;
       const userId = req.params['userId'];
       if (!actor) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
       if (typeof userId !== 'string' || !userId) {
-        res.status(400).json({ message: 'User ID required' });
+        sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
 
@@ -133,7 +94,7 @@ export class AdminController {
       );
       res.status(200).json({ user });
     } catch (error) {
-      handleAdminError(error, res, next);
+      next(error);
     }
   }
 
@@ -141,14 +102,14 @@ export class AdminController {
     try {
       const userId = req.params['userId'];
       if (typeof userId !== 'string' || !userId) {
-        res.status(400).json({ message: 'User ID required' });
+        sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
       const publicKey = typeof req.body.public_key === 'string' ? req.body.public_key : '';
       const user = await adminService.updatePublicKey(userId, publicKey);
       res.status(200).json({ user });
     } catch (error) {
-      handleAdminError(error, res, next);
+      next(error);
     }
   }
 
@@ -157,11 +118,11 @@ export class AdminController {
       const actor = (req as AuthenticatedRequest).user;
       const userId = req.params['userId'];
       if (!actor) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
       if (typeof userId !== 'string' || !userId) {
-        res.status(400).json({ message: 'User ID required' });
+        sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
 
@@ -171,7 +132,7 @@ export class AdminController {
       );
       res.status(204).send();
     } catch (error) {
-      handleAdminError(error, res, next);
+      next(error);
     }
   }
 

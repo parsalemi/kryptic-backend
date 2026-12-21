@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { JWTService, TokenPayload } from '../configs/jwt.js';
 import userDB from '../db/queries/user.queries.js';
 import { isAdminRole, isUserRole, type UserRole } from '../models/user.model.js';
+import { sendError } from '../utils/api-error.js';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -16,20 +17,20 @@ export class AuthMiddleware {
     try {
       const authHeader = req.headers.authorization;
       if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        res.status(401).json({ message: 'Authorization token required' });
+        sendError(res, 401, 'AUTH_TOKEN_REQUIRED', 'Authorization token required');
         return;
       }
 
       const token = authHeader.split(' ')[1];
       if (!token) {
-        res.status(401).json({ message: 'Invalid authorization format' });
+        sendError(res, 401, 'INVALID_AUTHORIZATION_FORMAT', 'Invalid authorization format');
         return;
       }
 
       const payload: TokenPayload = JWTService.verifyAccessToken(token);
       const user = await this.getCurrentUser(payload);
       if (!user) {
-        res.status(401).json({ message: 'Invalid or expired access token' });
+        sendError(res, 401, 'INVALID_ACCESS_TOKEN', 'Invalid or expired access token');
         return;
       }
 
@@ -41,13 +42,6 @@ export class AuthMiddleware {
 
       next();
     } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.includes('Invalid or expired access token')
-      ) {
-        res.status(401).json({ message: error.message });
-        return;
-      }
       next(error);
     }
   }
@@ -77,11 +71,11 @@ export class AuthMiddleware {
   requireAdmin(req: Request, res: Response, next: NextFunction): void {
     const user = (req as AuthenticatedRequest).user;
     if (!user) {
-      res.status(401).json({ message: 'Unauthorized' });
+      sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
       return;
     }
     if (!isAdminRole(user.role)) {
-      res.status(403).json({ message: 'Admin access required' });
+      sendError(res, 403, 'ADMIN_ACCESS_REQUIRED', 'Admin access required');
       return;
     }
     next();
@@ -90,11 +84,11 @@ export class AuthMiddleware {
   requireSuperAdmin(req: Request, res: Response, next: NextFunction): void {
     const user = (req as AuthenticatedRequest).user;
     if (!user) {
-      res.status(401).json({ message: 'Unauthorized' });
+      sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
       return;
     }
     if (user.role !== 'super_admin') {
-      res.status(403).json({ message: 'Super admin access required' });
+      sendError(res, 403, 'SUPER_ADMIN_ACCESS_REQUIRED', 'Super admin access required');
       return;
     }
     next();

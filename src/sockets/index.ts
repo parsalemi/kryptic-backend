@@ -1,5 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import { JWTService } from '../configs/jwt.js';
+import { toErrorPayload } from '../utils/api-error.js';
 import { messageService } from '../services/message.service.js';
 import { userService } from '../services/user.service.js';
 import userDB from '../db/queries/user.queries.js';
@@ -108,7 +109,9 @@ export function initSockets(io: Server): void {
           mediaId?: string;
           mediaType?: 'image' | 'video' | 'audio' | 'file';
         },
-        callback?: (result: { ok: boolean; messageId?: string; error?: string }) => void,
+        callback?: (
+          result: { ok: boolean; messageId?: string; error?: string; code?: string },
+        ) => void,
       ) => {
         const senderId = socket.userId as string;
         try {
@@ -150,9 +153,11 @@ export function initSockets(io: Server): void {
           callback?.({ ok: true, messageId: message.id });
         } catch (error) {
           console.error('[socket] send_message error:', error);
+          const payload = toErrorPayload(error);
           callback?.({
             ok: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
+            code: payload.code,
+            error: payload.message,
           });
         }
       },
@@ -162,7 +167,9 @@ export function initSockets(io: Server): void {
       'mark_read',
       async (
         payload: { messageId: string },
-        callback?: (result: { ok: boolean; error?: string }) => void,
+        callback?: (
+          result: { ok: boolean; error?: string; code?: string },
+        ) => void,
       ) => {
         const readerId = socket.userId as string;
         try {
@@ -182,9 +189,11 @@ export function initSockets(io: Server): void {
           callback?.({ ok: true });
         } catch (error) {
           console.error('[socket] mark_read error:', error);
+          const payload = toErrorPayload(error);
           callback?.({
             ok: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
+            code: payload.code,
+            error: payload.message,
           });
         }
       },
