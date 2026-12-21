@@ -13,6 +13,7 @@ import adminRoute from './routes/admin.route.js';
 import { initSockets } from './sockets/index.js';
 import { startMessageCleanupJob } from './jobs/message-cleanup.job.js';
 import { ensureBootstrapAdmin } from './services/admin.service.js';
+import { sendError, toErrorPayload } from './utils/api-error.js';
 
 dotenv.config({ path: `.env.${process.env['NODE_ENV']}` });
 
@@ -66,15 +67,13 @@ app.get('/', (_req, res) => {
 initSockets(io);
 
 app.use((_req, res) => {
-  res.status(404).json({ message: 'Route not found' });
+  sendError(res, 404, 'ROUTE_NOT_FOUND', 'Route not found');
 });
 
-app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('[error]', err);
-  res.status(err.status || 500).json({
-    message: err.message || 'Internal server error',
-    error: process.env['NODE_ENV'] === 'development' ? err : {},
-  });
+  const payload = toErrorPayload(err);
+  sendError(res, payload.status, payload.code, payload.message);
 });
 
 async function startServer(): Promise<void> {

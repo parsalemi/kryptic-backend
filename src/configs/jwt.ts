@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import type { UserRole } from '../models/user.model.js';
+import { ApiError } from '../utils/api-error.js';
 
 dotenv.config({path: `.env.${process.env['NODE_ENV']}`});
 
@@ -73,16 +74,16 @@ export class JWTService {
   static verifyAccessToken(token: string): TokenPayload {
     try {
       return jwt.verify(token, JWT_SECRET) as TokenPayload;
-    } catch (error) {
-      throw new Error('Invalid or expired access token');
+    } catch {
+      throw new ApiError(401, 'INVALID_ACCESS_TOKEN', 'Invalid or expired access token');
     }
   }
 
   static verifyRefreshToken(token: string): RefreshTokenPayload {
     try {
       return jwt.verify(token, JWT_RESRESH_SECRET) as RefreshTokenPayload;
-    } catch (error) {
-      throw new Error('Invalid or expired refresh token');
+    } catch {
+      throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Invalid or expired refresh token');
     }
   }
 
@@ -107,8 +108,8 @@ export class JWTService {
         throw new Error('wrong purpose');
       }
       return payload.userId;
-    } catch (error) {
-      throw new Error('Invalid or expired verification session');
+    } catch {
+      throw new ApiError(401, 'INVALID_VERIFICATION_SESSION', 'Invalid or expired verification session');
     }
   }
 
@@ -130,8 +131,8 @@ export class JWTService {
         throw new Error('wrong purpose');
       }
       return { userId: payload.userId, codeId: payload.codeId };
-    } catch (error) {
-      throw new Error('Invalid or expired reset session');
+    } catch {
+      throw new ApiError(400, 'INVALID_RESET_SESSION', 'Invalid or expired reset session');
     }
   }
 }

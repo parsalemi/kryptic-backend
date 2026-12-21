@@ -2,30 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { MessageService } from '../services/message.service.js';
 import { MessageMarkReadDTO } from '../models/message.model.js';
 import { emitToUser } from '../sockets/emitter.js';
-
-function handleResendError(error: unknown, res: Response, next: NextFunction): void {
-  const message = error instanceof Error ? error.message : '';
-  if (
-    message === 'This message is no longer available to resend' ||
-    message === 'Message not found' ||
-    message === 'Resend request not found'
-  ) {
-    res.status(404).json({ message });
-    return;
-  }
-  if (
-    message.startsWith('You can only') ||
-    message.startsWith('Not authorized')
-  ) {
-    res.status(403).json({ message });
-    return;
-  }
-  if (message.startsWith('Generate a new key pair')) {
-    res.status(400).json({ message });
-    return;
-  }
-  next(error);
-}
+import { sendError } from '../utils/api-error.js';
 
 export class MessageController {
   private readonly messageService: MessageService;
@@ -38,7 +15,7 @@ export class MessageController {
     try {
       const senderId = (req as any).user?.userId;
       if (!senderId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
@@ -55,9 +32,7 @@ export class MessageController {
       } = req.body;
 
       if (!receiverId || !content || !sessionKey || !iv || !authTag) {
-        res.status(400).json({
-          message: 'Missing required fields: receiverId, content, sessionKey, iv, authTag',
-        });
+        sendError(res, 400, 'MISSING_REQUIRED_FIELDS', 'Missing required fields');
         return;
       }
 
@@ -85,13 +60,13 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const { userId: otherUserId } = req.params;
       if (!otherUserId) {
-        res.status(400).json({ message: 'User ID required' });
+        sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
 
@@ -115,7 +90,7 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
@@ -130,7 +105,7 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
@@ -145,13 +120,13 @@ export class MessageController {
     try {
       const readerId = (req as any).user?.userId;
       if (!readerId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const { messageId } = req.params;
       if (!messageId) {
-        res.status(400).json({ message: 'Message ID required' });
+        sendError(res, 400, 'MESSAGE_ID_REQUIRED', 'Message ID required');
         return;
       }
 
@@ -167,12 +142,12 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
       const requestId = req.params['requestId'];
       if (typeof requestId !== 'string' || !requestId) {
-        res.status(400).json({ message: 'Resend request ID required' });
+        sendError(res, 400, 'RESEND_REQUEST_ID_REQUIRED', 'Resend request ID required');
         return;
       }
       const request = await this.messageService.dismissResendRequest(requestId, userId);
@@ -181,7 +156,7 @@ export class MessageController {
       emitToUser(request.sender_id, 'resend_request_resolved', event);
       res.status(200).json({ request });
     } catch (error) {
-      handleResendError(error, res, next);
+      next(error);
     }
   }
 
@@ -189,7 +164,7 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
       const requests = await this.messageService.listPendingResendRequests(userId);
@@ -203,7 +178,7 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
       const requests = await this.messageService.listRequestedResendRequests(userId);
@@ -217,19 +192,19 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
       const messageId = req.params['messageId'];
       if (typeof messageId !== 'string' || !messageId) {
-        res.status(400).json({ message: 'Message ID required' });
+        sendError(res, 400, 'MESSAGE_ID_REQUIRED', 'Message ID required');
         return;
       }
       const request = await this.messageService.requestResend(messageId, userId);
       emitToUser(request.sender_id, 'resend_requested', { request });
       res.status(201).json({ request });
     } catch (error) {
-      handleResendError(error, res, next);
+      next(error);
     }
   }
 
@@ -237,13 +212,13 @@ export class MessageController {
     try {
       const userId = (req as any).user?.userId;
       if (!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const { messageId } = req.params;
       if (!messageId) {
-        res.status(400).json({ message: 'Message ID required' });
+        sendError(res, 400, 'MESSAGE_ID_REQUIRED', 'Message ID required');
         return;
       }
 

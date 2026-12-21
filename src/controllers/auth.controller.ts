@@ -3,6 +3,7 @@ import { AuthService } from '../services/auth.service.js';
 import { UserCreateDTO, UserLoginDTO } from '../models/user.model.js';
 import { body, validationResult } from 'express-validator';
 import type { AuthenticatedRequest } from '../middlewares/auth.middelware.js';
+import { sendError } from '../utils/api-error.js';
 
 export class AuthController {
   private authService: AuthService;
@@ -14,8 +15,8 @@ export class AuthController {
   async register(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
-      if(!errors.isEmpty()) {
-        res.status(400).json({ errors: errors.array() });
+      if (!errors.isEmpty()) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
         return;
       }
 
@@ -31,20 +32,6 @@ export class AuthController {
       res.status(201).json(result);
 
     } catch (error) {
-      if(error instanceof Error && error.message.includes('Username already taken')) {
-        res.status(409).json({ message: error.message });
-        return;
-      }
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === '23505'
-      ) {
-        res.status(409).json({ message: 'Username already taken' });
-        return;
-      }
-
       next(error);
     }
   }
@@ -52,8 +39,8 @@ export class AuthController {
   async login(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
-      if(!errors.isEmpty()) {
-        res.status(400).json({ errors: errors.array() });
+      if (!errors.isEmpty()) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
         return;
       }
 
@@ -67,15 +54,6 @@ export class AuthController {
       res.status(200).json(result);
 
     } catch (error) {
-      if (error instanceof Error && error.message === 'Invalid credentials') {
-        res.status(401).json({ message: error.message });
-        return;
-      }
-      if (error instanceof Error && error.message.includes('not configured')) {
-        res.status(400).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
   }
@@ -83,8 +61,8 @@ export class AuthController {
   async verifyTwoFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
-      if(!errors.isEmpty()) {
-        res.status(400).json({ errors: errors.array() });
+      if (!errors.isEmpty()) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
         return;
       }
 
@@ -101,11 +79,6 @@ export class AuthController {
       res.status(200).json(result);
 
     } catch (error) {
-      if (error instanceof Error && this.isTwoFactorError(error.message)) {
-        res.status(401).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
   }
@@ -113,8 +86,8 @@ export class AuthController {
   async enableTwoFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
-      if(!errors.isEmpty()) {
-        res.status(400).json({ errors: errors.array() });
+      if (!errors.isEmpty()) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
         return;
       }
 
@@ -131,33 +104,15 @@ export class AuthController {
       res.status(200).json(result);
 
     } catch (error) {
-      if (error instanceof Error && this.isTwoFactorError(error.message)) {
-        res.status(401).json({ message: error.message });
-        return;
-      }
-      if (error instanceof Error && error.message.includes('User not found')) {
-        res.status(404).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
-  }
-
-  private isTwoFactorError(message: string): boolean {
-    return (
-      message === 'Invalid 2FA code' ||
-      message.includes('Invalid or expired verification session') ||
-      message.includes('Two-factor setup has expired') ||
-      message.includes('not configured')
-    );
   }
 
   async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { refreshToken } = req.body;
-      if(!refreshToken) {
-        res.status(400).json({ message: 'Refresh token expired '});
+      if (!refreshToken) {
+        sendError(res, 400, 'REFRESH_TOKEN_REQUIRED', 'Refresh token required');
         return;
       }
 
@@ -165,11 +120,6 @@ export class AuthController {
       res.status(204).send();
 
     } catch (error) {
-      if (error instanceof Error && error.message.includes('Invalid or expired refresh token')) {
-        res.status(401).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
   }
@@ -177,8 +127,8 @@ export class AuthController {
   async refreshToken(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const refreshToken = req.body;
-      if(!refreshToken) {
-        res.status(400).json({ message: 'Refresh token expired '});
+      if (!refreshToken) {
+        sendError(res, 400, 'REFRESH_TOKEN_REQUIRED', 'Refresh token required');
         return;
       }
 
@@ -186,11 +136,6 @@ export class AuthController {
       res.status(200).json(result);
 
     } catch (error) {
-      if (error instanceof Error && error.message.includes('Invalid or expired refresh token')) {
-        res.status(401).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
   }
@@ -198,14 +143,14 @@ export class AuthController {
   async me(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as AuthenticatedRequest).user?.userId;
-      if(!userId) {
-        res.status(401).json({ message: 'Unauthorized '});
+      if (!userId) {
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
       const user = await this.authService.getUserProfile(userId);
-      if(!user) {
-        res.status(404).json({ message: 'User not found '});
+      if (!user) {
+        sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
       }
 
@@ -219,8 +164,8 @@ export class AuthController {
   async getRecoveryCodes(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as AuthenticatedRequest).user?.userId;
-      if(!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+      if (!userId) {
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
@@ -235,14 +180,14 @@ export class AuthController {
   async generateRecoveryCodes(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
-      if(!errors.isEmpty()) {
-        res.status(400).json({ errors: errors.array() });
+      if (!errors.isEmpty()) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
         return;
       }
 
       const userId = (req as AuthenticatedRequest).user?.userId;
-      if(!userId) {
-        res.status(401).json({ message: 'Unauthorized' });
+      if (!userId) {
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
         return;
       }
 
@@ -251,15 +196,6 @@ export class AuthController {
       res.status(201).json(result);
 
     } catch (error) {
-      if (error instanceof Error && error.message === 'Invalid password') {
-        res.status(400).json({ message: error.message });
-        return;
-      }
-      if (error instanceof Error && error.message.includes('User not found')) {
-        res.status(404).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
   }
@@ -267,8 +203,8 @@ export class AuthController {
   async verifyRecoveryCode(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
-      if(!errors.isEmpty()) {
-        res.status(400).json({ errors: errors.array() });
+      if (!errors.isEmpty()) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
         return;
       }
 
@@ -277,11 +213,6 @@ export class AuthController {
       res.status(200).json(result);
 
     } catch (error) {
-      if (error instanceof Error && error.message === 'Invalid username or recovery code') {
-        res.status(400).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
   }
@@ -289,8 +220,8 @@ export class AuthController {
   async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
-      if(!errors.isEmpty()) {
-        res.status(400).json({ errors: errors.array() });
+      if (!errors.isEmpty()) {
+        sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request data');
         return;
       }
 
@@ -299,15 +230,6 @@ export class AuthController {
       res.status(204).send();
 
     } catch (error) {
-      if (
-        error instanceof Error &&
-        (error.message.includes('Invalid or expired reset session') ||
-          error.message.includes('Recovery code already used'))
-      ) {
-        res.status(400).json({ message: error.message });
-        return;
-      }
-
       next(error);
     }
   }
