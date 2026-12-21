@@ -1,18 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * Persistent "please resend" requests for messages that cannot be decrypted
- * after a browser lost (or replaced) its private key.
- *
- * - A recipient creates one request per unreadable incoming message.
- * - The sender sees pending requests (also after being offline) and can resend
- *   their own decrypted copy encrypted for the recipient's current public key,
- *   or dismiss the request.
- * - While a request is pending, the source message is protected from the
- *   30-minute read-message cleanup so there is something to resend.
- * - A resend creates a new message and records `resent_from_message_id` so the
- *   recipient can tag it as resent instead of rewriting the old bubble.
- */
 export async function up(knex: Knex): Promise<void> {
   const hasMessages = await knex.schema.hasTable('messages');
   if (!hasMessages) {
@@ -71,9 +58,6 @@ export async function up(knex: Knex): Promise<void> {
     });
   }
 
-  // The original trigger hard-deleted every read message older than 30 minutes
-  // whenever any message was marked read. Keep messages that still have a
-  // pending resend request.
   await knex.raw(`
     CREATE OR REPLACE FUNCTION delete_read_messages()
     RETURNS TRIGGER AS $$

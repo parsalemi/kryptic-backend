@@ -5,11 +5,6 @@ import { authMiddleware } from '../middlewares/auth.middelware.js';
 
 const router = Router();
 
-/**
- * Upload an already-encrypted media file.
- * Query: ?type=image|video|audio|file
- * Body: application/octet-stream ciphertext.
- */
 router.post(
   '/',
   authMiddleware.authenticate.bind(authMiddleware),
@@ -20,10 +15,6 @@ router.post(
   mediaController.upload.bind(mediaController),
 );
 
-/**
- * Download the encrypted bytes for a media attachment. The controller checks
- * that the authenticated user is the sender or recipient of the message.
- */
 router.get(
   '/:mediaId',
   authMiddleware.authenticate.bind(authMiddleware),

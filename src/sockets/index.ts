@@ -16,10 +16,6 @@ export interface AuthenticatedSocket extends Socket {
   };
 }
 
-/**
- * Persist a user's presence and notify every connected client so open
- * conversation views can update the status indicator in real time.
- */
 async function setPresence(io: Server, userId: string, status: UserStatus): Promise<void> {
   try {
     await userService.updateStatus(userId, status);
@@ -29,11 +25,6 @@ async function setPresence(io: Server, userId: string, status: UserStatus): Prom
   io.emit('presence_update', { userId, status });
 }
 
-/**
- * Authenticate every socket connection using the JWT access token
- * passed in the Socket.io `auth` object. The token version is checked against
- * the database so a password reset also invalidates fresh socket handshakes.
- */
 async function authenticate(
   socket: AuthenticatedSocket,
   next: (err?: Error) => void,
@@ -64,17 +55,12 @@ async function authenticate(
   }
 }
 
-/**
- * Initialize all Socket.io namespaces and event handlers.
- */
 export function initSockets(io: Server): void {
   bindSocketServer(io);
   io.use(authenticate);
 
   const socketsByUser = new Map<string, Set<AuthenticatedSocket>>();
 
-  // A password reset bumps the token version and revokes sessions; drop any
-  // already-open sockets for that user so they cannot keep sending messages.
   authEvents.onCredentialsChanged((userId) => {
     const sockets = socketsByUser.get(userId);
     if (!sockets) {
@@ -97,15 +83,9 @@ export function initSockets(io: Server): void {
     }
     userSockets.add(socket);
 
-    // Join a personal room for direct notifications
     socket.join(`user:${userId}`);
 
-    // Mark the user online as soon as their socket connects.
     void setPresence(io, userId, 'online');
-
-    // ------------------------------------------------------------------
-    // Message events
-    // ------------------------------------------------------------------
 
     socket.on(
       'join_conversation',
@@ -153,21 +133,16 @@ export function initSockets(io: Server): void {
 
           const room = [senderId, payload.receiverId].sort().join(':');
 
-          // Notify both participants
           io.to(`conv:${room}`).emit('message_received', {
             message,
             conversationId: room,
           });
 
-          // Push to recipient's personal room for cross-tab notification
           io.to(`user:${payload.receiverId}`).emit('new_message', {
             message,
             conversationId: room,
           });
 
-          // Tell both sides that any pending resend request for this message
-          // has been fulfilled (the recipient updates the old bubble, the
-          // sender's other tabs drop it from their pending list).
           for (const request of resolvedResendRequests) {
             const event = { request };
             io.to(`user:${request.requester_id}`).emit('resend_request_resolved', event);
@@ -198,7 +173,6 @@ export function initSockets(io: Server): void {
             readerId,
           });
 
-          // Tell the sender that their message was read (live read receipts).
           io.to(`user:${message.sender_id}`).emit('message_read', {
             messageId: message.id,
             readerId,
@@ -217,10 +191,6 @@ export function initSockets(io: Server): void {
         }
       },
     );
-
-    // ------------------------------------------------------------------
-    // Typing events
-    // ------------------------------------------------------------------
 
     socket.on(
       'typing_start',
@@ -255,8 +225,6 @@ export function initSockets(io: Server): void {
         }
       }
 
-      // Only mark the user offline when they have no other open sockets
-      // (multiple tabs / devices keep them online).
       const remaining = await io.in(`user:${userId}`).fetchSockets();
       if (remaining.length === 0) {
         void setPresence(io, userId, 'offline');

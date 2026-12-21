@@ -1,9 +1,9 @@
 export const ENCRYPTION = {
   AES: {
     ALGORITHM: 'aes-256-gcm',
-    KEY_LENGTH: 32,   // bytes (256 bits)
-    IV_LENGTH: 16,    // bytes (128 bits)
-    AUTH_TAG_LENGTH: 16, // bytes
+    KEY_LENGTH: 32,
+    IV_LENGTH: 16,
+    AUTH_TAG_LENGTH: 16,
   } as const,
   RSA: {
     KEY_SIZE: 4096,

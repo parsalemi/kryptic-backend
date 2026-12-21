@@ -9,19 +9,11 @@ const JWT_RESRESH_SECRET = process.env['JWT_REFRESH_SECRET'] || '';
 const JWT_EXPIRES_IN: jwt.SignOptions['expiresIn'] = (process.env['JWT_EXPIRES_IN'] || '7d') as jwt.SignOptions['expiresIn'];
 const JWT_REFRESH_EXPIRES_IN: jwt.SignOptions['expiresIn'] = (process.env['JWT_REFRESH_EXPIRES_IN'] || '30d') as jwt.SignOptions['expiresIn'];
 
-/**
- * Two-step login tokens are signed with a different secret than access tokens,
- * so a challenge token can never be accepted by the normal auth middleware.
- */
 const JWT_2FA_SECRET =
   process.env['JWT_2FA_SECRET'] || `${JWT_SECRET}:two-factor`;
 
 const TWO_FACTOR_EXPIRES_IN = '10m';
 
-/**
- * Password-reset tokens are signed with their own secret and are only valid for
- * the single recovery code that was verified.
- */
 const JWT_RESET_SECRET =
   process.env['JWT_RESET_SECRET'] || `${JWT_SECRET}:password-reset`;
 
@@ -43,9 +35,7 @@ interface PasswordResetTokenPayload {
 export interface TokenPayload {
   userId: string;
   username: string;
-  /** Informational claim; admin routes re-check the role from the database. */
   role: UserRole;
-  /** Must match `users.token_version` or the token is rejected. */
   tokenVersion: number;
 }
 
@@ -110,7 +100,6 @@ export class JWTService {
     });
   }
 
-  /** Returns the user id when the token is valid for the expected step. */
   static verifyTwoFactorToken(token: string, purpose: TwoFactorPurpose): string {
     try {
       const payload = jwt.verify(token, JWT_2FA_SECRET) as TwoFactorTokenPayload;

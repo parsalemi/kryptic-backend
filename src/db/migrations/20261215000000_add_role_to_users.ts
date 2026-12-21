@@ -1,11 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * Account roles for the admin panel.
- *
- * Existing accounts become regular `user`s; the bootstrap admin is promoted
- * from `ADMIN_USERNAME` / `ADMIN_PASSWORD` when the backend starts.
- */
 export async function up(knex: Knex): Promise<void> {
   const hasUsers = await knex.schema.hasTable('users');
   if (!hasUsers) {

@@ -216,7 +216,6 @@ export class AuthController {
     }
   }
 
-  /** GET /auth/recovery-codes — how many unused backup codes remain. */
   async getRecoveryCodes(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as AuthenticatedRequest).user?.userId;
@@ -233,7 +232,6 @@ export class AuthController {
     }
   }
 
-  /** POST /auth/recovery-codes — replace the set after confirming password. */
   async generateRecoveryCodes(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
@@ -266,7 +264,6 @@ export class AuthController {
     }
   }
 
-  /** POST /auth/recover/verify — prove ownership with a backup code. */
   async verifyRecoveryCode(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);
@@ -289,7 +286,6 @@ export class AuthController {
     }
   }
 
-  /** POST /auth/recover/reset — consume the code and set a new password. */
   async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const errors = validationResult(req);

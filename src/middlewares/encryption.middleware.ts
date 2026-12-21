@@ -8,10 +8,6 @@ export class EncryptionMiddleware {
     this.encryption = new EncryptionService();
   }
 
-  /**
-   * Validate that an outgoing message payload contains all required
-   * hybrid-encryption fields before it reaches the controller.
-   */
   validateEncryptPayload(req: Request, res: Response, next: NextFunction): void {
     const { receiverId, encryptedContent, iv, authTag, encryptedSessionKey } = req.body;
 
@@ -30,11 +26,6 @@ export class EncryptionMiddleware {
     next();
   }
 
-  /**
-   * Attach a fresh AES session key + IV to the request so the controller
-   * can encrypt the message before storage. Used when the client wants the
-   * server to participate in key generation.
-   */
   attachSessionKey(_req: Request, _res: Response, next: NextFunction): void {
     (_req as any).sessionKey = this.encryption.generateAESKey();
     (_req as any).iv = this.encryption.generateIV();

@@ -1,17 +1,12 @@
 import { messageService } from '../services/message.service.js';
 
-const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // every 5 minutes
+const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 
 let timer: NodeJS.Timeout | null = null;
 
-/**
- * Start the periodic job that permanently deletes messages read more than
- * 30 minutes ago and unread messages older than 7 days.
- * Call this once when the server starts.
- */
 export async function startMessageCleanupJob(): Promise<void> {
   if (timer) {
-    return; // already running
+    return;
   }
 
   console.log('[job] message cleanup job started (interval: 5 minutes)');
@@ -27,7 +22,6 @@ export async function startMessageCleanupJob(): Promise<void> {
     }
   }, CLEANUP_INTERVAL_MS);
 
-  // Run once immediately on start (errors are logged, not thrown)
   try {
     await messageService.purgeExpiredMessages();
   } catch (error) {
@@ -35,9 +29,6 @@ export async function startMessageCleanupJob(): Promise<void> {
   }
 }
 
-/**
- * Stop the cleanup job (useful for tests / graceful shutdown).
- */
 export function stopMessageCleanupJob(): void {
   if (timer) {
     clearInterval(timer);

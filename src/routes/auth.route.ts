@@ -34,7 +34,6 @@ router.post('/2fa/enable',
   authController.enableTwoFactor.bind(authController)
 );
 
-// Password recovery with one-time backup codes.
 router.post('/recover/verify',
   recoverVerifyValidation,
   authController.verifyRecoveryCode.bind(authController)
@@ -45,7 +44,6 @@ router.post('/recover/reset',
   authController.resetPassword.bind(authController)
 );
 
-// Backup-code management for an authenticated account.
 router.get('/recovery-codes',
   authMiddleware.authenticate.bind(authMiddleware),
   authController.getRecoveryCodes.bind(authController)
