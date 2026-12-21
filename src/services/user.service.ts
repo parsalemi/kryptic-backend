@@ -130,6 +130,9 @@ export class UserService {
 
     if (Object.keys(patch).length > 0) {
       await userDB.updateProfile(userId, patch);
+      if (patch.public_key) {
+        console.log(`[users] generated new keys for ${patch.username ?? user.username} (${userId})`);
+      }
     }
 
     return this.getSelfProfile(userId);

@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
-import morgan from 'morgan';
 import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server as SocketServer } from 'socket.io';
@@ -16,6 +15,16 @@ import { startMessageCleanupJob } from './jobs/message-cleanup.job.js';
 import { ensureBootstrapAdmin } from './services/admin.service.js';
 
 dotenv.config({ path: `.env.${process.env['NODE_ENV']}` });
+
+process.on('uncaughtException', (error) => {
+  console.error('[crash] Uncaught exception:', error);
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[crash] Unhandled rejection:', reason);
+  process.exit(1);
+});
 
 const corsOption = {
   origin: process.env['CORS_ORIGIN'],
@@ -35,7 +44,6 @@ const io = new SocketServer(httpServer, {
 app.use(helmet());
 app.use(cors(corsOption));
 app.use(compression());
-app.use(morgan('dev'));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -62,7 +70,7 @@ app.use((_req, res) => {
 });
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error(err.stack);
+  console.error('[error]', err);
   res.status(err.status || 500).json({
     message: err.message || 'Internal server error',
     error: process.env['NODE_ENV'] === 'development' ? err : {},
@@ -77,9 +85,6 @@ async function startServer(): Promise<void> {
   }
 
   httpServer.listen(PORT, async () => {
-    console.log(`kryptic backend is running on port ${PORT}`);
-    console.log(`cors origin: ${process.env['CORS_ORIGIN']}`);
-
     try {
       await startMessageCleanupJob();
     } catch (error) {
