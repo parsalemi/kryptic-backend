@@ -57,6 +57,8 @@ export class AuthService {
       throw new Error('Failed to create user');
     }
 
+    console.log(`[users] created ${user.username} (${user.id})`);
+
     return {
       user: this.toAuthUser(user),
       two_factor: setup,

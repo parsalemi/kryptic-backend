@@ -293,6 +293,7 @@ export class AdminService {
     if (!created) {
       throw new Error('User not found');
     }
+    console.log(`[users] created ${created.username} (${created.id})`);
     return toAdminUser(created);
   }
 
@@ -307,6 +308,9 @@ export class AdminService {
     const updated = await adminDB.getUserForAdmin(userId);
     if (!updated) {
       throw new Error('User not found');
+    }
+    if (publicKey !== user.public_key) {
+      console.log(`[users] generated new keys for ${updated.username} (${userId})`);
     }
     return toAdminUser(updated);
   }
@@ -363,6 +367,7 @@ export class AdminService {
 
     const mediaPaths = await adminDB.getMediaPathsForUser(userId);
     await adminDB.deleteUser(userId);
+    console.log(`[users] deleted ${user.username} (${userId})`);
     await Promise.all(
       mediaPaths.map(async (mediaPath) => {
         try {
@@ -448,9 +453,6 @@ export async function ensureBootstrapAdmin(): Promise<void> {
   const password = process.env['ADMIN_PASSWORD'];
 
   if (!username || !password) {
-    console.warn(
-      '[admin] ADMIN_USERNAME and ADMIN_PASSWORD are not set; skipping admin bootstrap',
-    );
     return;
   }
   if (username.length < 3 || username.length > 50) {
@@ -478,11 +480,8 @@ export async function ensureBootstrapAdmin(): Promise<void> {
       created_at: new Date(),
       updated_at: new Date(),
     });
-    const demoted = await adminDB.demoteSuperAdminsExcept(id);
-    console.log(`[admin] Created bootstrap super admin account "${username}"`);
-    if (demoted > 0) {
-      console.log(`[admin] Demoted ${demoted} previous super admin account(s) to admin`);
-    }
+    await adminDB.demoteSuperAdminsExcept(id);
+    console.log(`[users] created ${username} (${id})`);
     return;
   }
 
@@ -502,13 +501,9 @@ export async function ensureBootstrapAdmin(): Promise<void> {
 
   if (Object.keys(updates).length > 0) {
     await adminDB.updateUser(existing.id, updates);
-    console.log(`[admin] Updated bootstrap super admin account "${username}"`);
   }
 
-  const demoted = await adminDB.demoteSuperAdminsExcept(existing.id);
-  if (demoted > 0) {
-    console.log(`[admin] Demoted ${demoted} previous super admin account(s) to admin`);
-  }
+  await adminDB.demoteSuperAdminsExcept(existing.id);
 }
 
 export const adminService = new AdminService();

@@ -74,7 +74,6 @@ export function initSockets(io: Server): void {
 
   io.on('connection', (socket: AuthenticatedSocket) => {
     const userId = socket.userId as string;
-    console.log(`[socket] user connected: ${userId} (socket: ${socket.id})`);
 
     let userSockets = socketsByUser.get(userId);
     if (!userSockets) {
@@ -92,7 +91,6 @@ export function initSockets(io: Server): void {
       (otherUserId: string) => {
         const room = [userId, otherUserId].sort().join(':');
         socket.join(`conv:${room}`);
-        console.log(`[socket] ${userId} joined conversation ${room}`);
       },
     );
 
@@ -215,8 +213,6 @@ export function initSockets(io: Server): void {
     );
 
     socket.on('disconnect', async () => {
-      console.log(`[socket] user disconnected: ${userId} (socket: ${socket.id})`);
-
       const userSockets = socketsByUser.get(userId);
       if (userSockets) {
         userSockets.delete(socket);
