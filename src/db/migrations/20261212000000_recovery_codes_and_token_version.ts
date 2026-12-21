@@ -1,12 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * Password recovery with one-time backup codes.
- *
- * `users.token_version` lets a password reset invalidate every access/refresh
- * token issued before the reset: new tokens carry the current version and the
- * auth middleware rejects older ones. Codes are stored only as keyed hashes.
- */
 export async function up(knex: Knex): Promise<void> {
   await knex.schema.createTable('recovery_codes', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));

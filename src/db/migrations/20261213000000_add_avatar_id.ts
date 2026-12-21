@@ -1,12 +1,5 @@
 import type { Knex } from 'knex';
 
-/**
- * Store a chosen avatar id instead of an image URL.
- *
- * `avatar_url` was never populated and would have allowed arbitrary URLs to be
- * exposed to other clients, so it is dropped in favour of the closed set of ids
- * defined in `configs/avatars.ts`.
- */
 export async function up(knex: Knex): Promise<void> {
   const hasUsers = await knex.schema.hasTable('users');
   if (!hasUsers) {

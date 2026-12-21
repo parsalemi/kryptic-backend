@@ -11,7 +11,6 @@ function getById(id: string): Promise<ResendRequestRow | undefined> {
   return baseQuery().where('rr.id', id).first();
 }
 
-/** Pending requests waiting for a sender to resend, oldest first. */
 function listPendingForSender(senderId: string): Promise<ResendRequestRow[]> {
   return baseQuery()
     .where('rr.sender_id', senderId)
@@ -19,7 +18,6 @@ function listPendingForSender(senderId: string): Promise<ResendRequestRow[]> {
     .orderBy('rr.created_at', 'asc');
 }
 
-/** Requests created by a recipient (for request-state badges in the UI). */
 function listForRequester(requesterId: string): Promise<ResendRequestRow[]> {
   return baseQuery()
     .where('rr.requester_id', requesterId)
@@ -27,11 +25,6 @@ function listForRequester(requesterId: string): Promise<ResendRequestRow[]> {
     .limit(200);
 }
 
-/**
- * Create a pending request, or re-open a dismissed/sent one for the same
- * message and requester. One row per (message, requester) keeps duplicate
- * tabs/clicks idempotent.
- */
 async function upsertPending(input: {
   message_id: string;
   requester_id: string;
@@ -74,7 +67,6 @@ async function markDismissed(
   return id ? getById(id) : undefined;
 }
 
-/** Mark every pending request for a resent source message as fulfilled. */
 function markSentForMessage(
   messageId: string,
   senderId: string,

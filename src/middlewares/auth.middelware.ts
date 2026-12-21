@@ -7,7 +7,6 @@ export interface AuthenticatedRequest extends Request {
   user?: {
     userId: string;
     username: string;
-    /** Always read from the database so role changes apply immediately. */
     role: UserRole;
   };
 }
@@ -69,14 +68,12 @@ export class AuthMiddleware {
             };
           }
         } catch (error) {
-          // Optional auth: ignore invalid tokens and continue unauthenticated.
         }
       }
     }
     next();
   }
 
-  /** Reject authenticated non-admin users. Must run after `authenticate`. */
   requireAdmin(req: Request, res: Response, next: NextFunction): void {
     const user = (req as AuthenticatedRequest).user;
     if (!user) {
@@ -90,10 +87,6 @@ export class AuthMiddleware {
     next();
   }
 
-  /**
-   * Reject everyone except the bootstrap super admin. Role management (adding
-   * or removing admins) is reserved for the account named in ADMIN_USERNAME.
-   */
   requireSuperAdmin(req: Request, res: Response, next: NextFunction): void {
     const user = (req as AuthenticatedRequest).user;
     if (!user) {
@@ -107,10 +100,6 @@ export class AuthMiddleware {
     next();
   }
 
-  /**
-   * A password reset bumps `users.token_version`; tokens issued before that
-   * must stop working immediately, even though their signature is still valid.
-   */
   private async getCurrentUser(
     payload: TokenPayload,
   ): Promise<{ role: UserRole } | null> {

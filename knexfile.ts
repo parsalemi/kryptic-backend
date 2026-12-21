@@ -5,7 +5,6 @@ type Knex = knex.Knex.Config;
 
 dotenv.config({path: `.env.${process.env['NODE_ENV'] || 'development'}`});
 
-
 const development: Knex = {
   client: 'postgresql',
   connection: {
@@ -41,7 +40,6 @@ const production: Knex = {
     min: parseInt(process.env['DB_POOL_MIN'] || '2', 10),
     max: parseInt(process.env['DB_POOL_MAX'] || '10', 10),
   },
-  // tsc compiles with rootDir "./", so src/** becomes dist/src/**.
   migrations: {
     directory: './dist/src/db/migrations',
     tableName: 'knex_migrations',

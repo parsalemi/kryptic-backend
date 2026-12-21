@@ -16,10 +16,6 @@ function countUnused(userId: string): Promise<number> {
     .then((rows) => Number(rows[0]?.count ?? 0));
 }
 
-/**
- * Replace a user's codes atomically: old codes stop working the moment a new
- * set is generated, and a half-written set is never left behind.
- */
 function replaceAll(
   userId: string,
   rows: Array<Pick<RecoveryCode, 'id' | 'code_hash'>>,
@@ -39,13 +35,6 @@ function replaceAll(
   });
 }
 
-/**
- * Consume a code and reset the password in one transaction:
- *   - the code is marked used exactly once,
- *   - the password hash is replaced,
- *   - the token version is bumped,
- *   - every existing session is revoked.
- */
 function consumeAndResetPassword(
   userId: string,
   codeId: string,

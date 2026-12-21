@@ -35,19 +35,12 @@ const updateProfileValidation = [
     .withMessage('Avatar must be one of the supported ids, or null'),
 ];
 
-/**
- * Get the authenticated user's profile (protected).
- */
 router.get(
   '/me',
   authMiddleware.authenticate.bind(authMiddleware),
   userController.getProfile.bind(userController),
 );
 
-/**
- * Update the authenticated user's profile (protected).
- * Must be registered before `/:userId`.
- */
 router.put(
   '/me',
   authMiddleware.authenticate.bind(authMiddleware),
@@ -56,39 +49,24 @@ router.put(
   userController.updateProfile.bind(userController),
 );
 
-/**
- * Find a user by exact username (protected).
- * Query: ?username=...
- */
 router.get(
   '/search',
   authMiddleware.authenticate.bind(authMiddleware),
   userController.findUser.bind(userController),
 );
 
-/**
- * Get a user's profile by ID (protected).
- */
 router.get(
   '/:userId',
   authMiddleware.authenticate.bind(authMiddleware),
   userController.getProfileById.bind(userController),
 );
 
-/**
- * Get a user's RSA public key by id (protected).
- * Needed by clients to encrypt session keys before sending messages.
- */
 router.get(
   '/:userId/public-key',
   authMiddleware.authenticate.bind(authMiddleware),
   userController.getPublicKey.bind(userController),
 );
 
-/**
- * Update user online status (protected).
- * Body: { status: 'online' | 'offline' | 'busy' | 'away' }
- */
 router.post(
   '/status',
   authMiddleware.authenticate.bind(authMiddleware),

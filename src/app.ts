@@ -39,11 +39,8 @@ app.use(morgan('dev'));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Only profile assets are public. Encrypted message media lives under
-// uploads/media and is streamed through the authenticated /api/media route.
 app.use('/uploads/profile', express.static('uploads/profile'));
 
-// API Routes — all under /api prefix
 app.use('/api/auth', authRoute);
 app.use('/api/messages', messageRoute);
 app.use('/api/users', userRoute);
@@ -58,10 +55,8 @@ app.get('/', (_req, res) => {
   });
 });
 
-// Socket.io (auth + messages + typing)
 initSockets(io);
 
-// 404 handler — return 404 instead of falling through to 500 error handler
 app.use((_req, res) => {
   res.status(404).json({ message: 'Route not found' });
 });
@@ -74,8 +69,6 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   });
 });
 
-// Start server and then initialize the cleanup job. The bootstrap admin from
-// ADMIN_USERNAME / ADMIN_PASSWORD is created/updated before accepting requests.
 async function startServer(): Promise<void> {
   try {
     await ensureBootstrapAdmin();

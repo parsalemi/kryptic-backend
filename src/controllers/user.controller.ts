@@ -8,10 +8,6 @@ export class UserController {
     this.userService = new UserService();
   }
 
-  /**
-   * GET /users/me
-   * Get the authenticated user's profile.
-   */
   async getProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -32,11 +28,6 @@ export class UserController {
     }
   }
 
-  /**
-   * GET /users/:userId
-   * Get another user's public profile by ID (protected).
-   * Only safe public fields are returned.
-   */
   async getProfileById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { userId } = req.params;
@@ -57,10 +48,6 @@ export class UserController {
     }
   }
 
-  /**
-   * GET /users/:userId/public-key
-   * Get a user's RSA public key for client-side encryption.
-   */
   async getPublicKey(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { userId } = req.params;
@@ -81,10 +68,6 @@ export class UserController {
     }
   }
 
-  /**
-   * GET /users/search?username=...
-   * Find a user by exact username.
-   */
   async findUser(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -111,11 +94,6 @@ export class UserController {
     }
   }
 
-  /**
-   * PUT /users/me
-   * Body: { username?, password?, public_key? }
-   * Update the authenticated user's own profile.
-   */
   async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -153,10 +131,6 @@ export class UserController {
     }
   }
 
-  /**
-   * POST /users/status
-   * Body: { status: 'online' | 'offline' | 'busy' | 'away' }
-   */
   async updateStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;

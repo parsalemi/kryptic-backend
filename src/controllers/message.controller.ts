@@ -34,11 +34,6 @@ export class MessageController {
     this.messageService = new MessageService();
   }
 
-  /**
-   * POST /messages
-   * Body: { receiverId, content (base64 ciphertext), sessionKey (base64 RSA-encrypted),
-   *         iv (base64), authTag (base64), mediaId?, mediaType? }
-   */
   async sendMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const senderId = (req as any).user?.userId;
@@ -86,10 +81,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * GET /messages/:userId
-   * Query: ?limit=50&offset=0
-   */
   async getMessagesBetweenUsers(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -120,10 +111,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * GET /messages/conversations
-   * Latest message per conversation for the authenticated user.
-   */
   async getConversations(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -139,9 +126,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * GET /messages/unread
-   */
   async getUnreadMessages(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -157,9 +141,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * POST /messages/:messageId/read
-   */
   async markMessageAsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const readerId = (req as any).user?.userId;
@@ -182,10 +163,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * POST /messages/resend-requests/:requestId/dismiss
-   * Sender declines a pending request without resending.
-   */
   async dismissResendRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -208,10 +185,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * GET /messages/resend-requests
-   * Pending requests waiting for the authenticated sender.
-   */
   async getResendRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -226,10 +199,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * GET /messages/resend-requests/requested
-   * Requests created by the authenticated recipient (for status badges).
-   */
   async getRequestedResendRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -244,10 +213,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * POST /messages/:messageId/resend-request
-   * Recipient asks the sender to re-encrypt this message for their current key.
-   */
   async requestResend(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;
@@ -268,9 +233,6 @@ export class MessageController {
     }
   }
 
-  /**
-   * DELETE /messages/:messageId
-   */
   async deleteMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as any).user?.userId;

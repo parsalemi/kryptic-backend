@@ -1,22 +1,12 @@
 import type { Knex } from 'knex';
 
-/**
- * Switch message expiry from soft deletion to permanent removal:
- * - read messages are hard-deleted 30 minutes after read_at
- * - unread messages are hard-deleted 7 days after created_at
- * - leftover soft-deleted rows are removed immediately
- * - messages with a pending resend request are still protected
- *
- * The cleanup job (`purgeExpiredMessages`) handles files and runs on a timer;
- * this migration also updates the read-trigger to use the same rules.
- */
+// Retention trigger: soft-deleted rows, read messages after 30 minutes, unread after 7 days.
+// Pending resend requests protect the source message from deletion.
 export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable('messages'))) {
     return;
   }
 
-  // Legacy soft-deleted rows should not remain in the admin messages view.
-  // Their attachment files were already unlinked when they were soft-deleted.
   await knex.raw('DELETE FROM messages WHERE is_deleted = true');
 
   await knex.raw(`

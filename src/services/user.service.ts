@@ -21,7 +21,6 @@ export interface ProfileUpdateDTO {
   username?: string;
   password?: string;
   public_key?: string;
-  /** `null` clears the avatar and restores the initials fallback. */
   avatar_id?: AvatarId | null;
 }
 
@@ -33,10 +32,6 @@ function toIso(value: Date | string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString();
 }
 
-/**
- * Map a database row to the fields that are safe to expose to another user.
- * Never add private columns (password, TOTP secret, token version) here.
- */
 function toPublicProfile(user: User): PublicProfileDTO {
   return {
     id: user.id,
@@ -57,26 +52,16 @@ function toSelfProfile(user: User): SelfProfileDTO {
 }
 
 export class UserService {
-  /**
-   * Get the authenticated user's own profile (without private secrets).
-   */
   async getSelfProfile(userId: string): Promise<SelfProfileDTO | null> {
     const user = await userDB.getUserById(userId);
     return user ? toSelfProfile(user) : null;
   }
 
-  /**
-   * Get another user's public profile by id. O(1) PK lookup.
-   */
   async getPublicProfile(userId: string): Promise<PublicProfileDTO | null> {
     const user = await userDB.getUserById(userId);
     return user ? toPublicProfile(user) : null;
   }
 
-  /**
-   * Get a user's public key by id (needed for client-side RSA encryption).
-   * O(1) PK lookup.
-   */
   async getPublicKey(userId: string): Promise<{ publicKey: string } | null> {
     const user = await userDB.getUserById(userId);
     if (!user) {
@@ -85,10 +70,6 @@ export class UserService {
     return { publicKey: user.public_key };
   }
 
-  /**
-   * Look up a user by exact username. O(1) indexed lookup on username (unique index).
-   * Returns null if not found or if it's the current user.
-   */
   async findUserByUsername(
     username: string,
     currentUserId: string,
@@ -100,9 +81,6 @@ export class UserService {
     return toPublicProfile(user);
   }
 
-  /**
-   * Update user status (online/offline/away/busy). O(1) PK update.
-   */
   async updateStatus(
     userId: string,
     status: 'online' | 'offline' | 'busy' | 'away',
@@ -114,10 +92,6 @@ export class UserService {
     await userDB.updateStatus(user, status);
   }
 
-  /**
-   * Update the authenticated user's own profile.
-   * Username must remain unique; password is hashed when supplied.
-   */
   async updateProfile(
     userId: string,
     updates: ProfileUpdateDTO,
@@ -143,7 +117,6 @@ export class UserService {
       patch.password = await bcrypt.hash(updates.password, SALT_ROUNDS);
     }
 
-    // Used to backfill accounts created before the client uploaded a key.
     if (updates.public_key && updates.public_key !== user.public_key) {
       patch.public_key = updates.public_key;
     }
@@ -162,9 +135,6 @@ export class UserService {
     return this.getSelfProfile(userId);
   }
 
-  /**
-   * Create a new user record.
-   */
   async createUser(data: UserCreateDTO): Promise<string> {
     const existingUsername = await userDB.getUserByUsername(data.username);
     if (existingUsername) {

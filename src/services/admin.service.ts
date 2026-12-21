@@ -95,7 +95,6 @@ export interface CreateUserInput {
   public_key?: string | undefined;
 }
 
-/** The authenticated admin performing the action (role read from the DB). */
 export interface AdminActor {
   userId: string;
   role: UserRole;
@@ -172,10 +171,6 @@ function toAdminMessage(row: AdminMessageRow): AdminMessageDTO {
   };
 }
 
-/**
- * Admin key imports accept the same SPKI PEM the client generates and uploads.
- * The key is parsed so a typo or a private key pasted by mistake is rejected.
- */
 function normalizePublicKey(input: string): string {
   const pem = input.trim().replace(/\r\n/g, '\n');
   const hasPublicKeyFrame =
@@ -448,16 +443,6 @@ export class AdminService {
   }
 }
 
-/**
- * Create or update the super administrator configured through environment variables.
- *
- * - `ADMIN_USERNAME` + `ADMIN_PASSWORD` create the account on first boot.
- * - The account is the single `super_admin`: it can add/remove admins.
- * - Any other account left with `super_admin` (e.g. after changing
- *   `ADMIN_USERNAME`) is demoted to `admin`.
- * - Re-running with a new password updates the hash and invalidates old tokens.
- * - Existing 2FA enrolment is kept, so the admin keeps their authenticator.
- */
 export async function ensureBootstrapAdmin(): Promise<void> {
   const username = process.env['ADMIN_USERNAME']?.trim();
   const password = process.env['ADMIN_PASSWORD'];

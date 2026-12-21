@@ -5,13 +5,6 @@ import messageDB from '../db/queries/message.queries.js';
 import { mediaService } from '../services/media.service.js';
 
 export class MediaController {
-  /**
-   * POST /media?type=image|video|audio|file
-   *
-   * Body is the client-encrypted file bytes (`application/octet-stream`).
-   * The server stores opaque ciphertext and returns the id needed to attach it
-   * to a message. Attachment keys never leave the client in plaintext.
-   */
   async upload(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as AuthenticatedRequest).user?.userId;
@@ -51,13 +44,6 @@ export class MediaController {
     }
   }
 
-  /**
-   * GET /media/:mediaId
-   *
-   * Streams the encrypted bytes back to a participant of the message that owns
-   * the media. Unauthenticated users and unrelated accounts get a 404 so media
-   * ids cannot be probed.
-   */
   async download(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = (req as AuthenticatedRequest).user?.userId;

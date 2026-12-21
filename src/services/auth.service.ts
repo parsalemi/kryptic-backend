@@ -64,10 +64,7 @@ export class AuthService {
     };
   };
 
-  /**
-   * Verify the password and either issue tokens or ask for the next step.
-   * Tokens are never issued until the TOTP code has been verified.
-   */
+  // If enrolment was never completed, reuse its stored secret so a scanned QR stays valid.
   async login(data: UserLoginDTO): Promise<LoginResponse> {
     const user = await userDB.getUserByUsername(data.username.trim());
     if(!user) {
@@ -89,9 +86,6 @@ export class AuthService {
       };
     }
 
-    // Password is correct but enrolment was never completed. Reuse the stored
-    // secret when present so a scanned QR code stays valid; otherwise create a
-    // fresh one. This lets an abandoned registration be resumed at login.
     const setup = user.two_factor_secret
       ? await twoFactorService.describeSetup(user.username, user.two_factor_secret)
       : await twoFactorService.generateSetup(user.username);
@@ -111,7 +105,6 @@ export class AuthService {
     };
   }
 
-  /** Finish an enabled account's login with a valid authenticator code. */
   async verifyTwoFactorLogin(
     challengeToken: string,
     code: string,
@@ -131,10 +124,6 @@ export class AuthService {
     return this.createSession(user, ipAddress, userAgent);
   }
 
-  /**
-   * Confirm the first authenticator code, enable 2FA and create the first set
-   * of recovery codes. The plaintext codes are returned exactly once.
-   */
   async enableTwoFactor(
     challengeToken: string,
     code: string,
@@ -167,15 +156,10 @@ export class AuthService {
     return { ...session, recovery_codes: recoveryCodes };
   }
 
-  /** Remaining backup codes for the account page. */
   async getRecoveryCodeStatus(userId: string): Promise<RecoveryCodeStatusResponse> {
     return { remaining: await recoveryDB.countUnused(userId) };
   }
 
-  /**
-   * Replace every backup code after confirming the current password. Used from
-   * the account page, so a stolen session cannot mint codes on its own.
-   */
   async regenerateRecoveryCodes(
     userId: string,
     password: string,
@@ -193,10 +177,6 @@ export class AuthService {
     return { recovery_codes: await this.replaceRecoveryCodes(user.id) };
   }
 
-  /**
-   * First step of a forgotten-password reset: prove ownership with a backup
-   * code. The code is not consumed until the new password is actually saved.
-   */
   async verifyRecoveryCode(
     username: string,
     recoveryCode: string,
@@ -217,11 +197,6 @@ export class AuthService {
     };
   }
 
-  /**
-   * Second step: consume the verified code, replace the password, bump the
-   * token version and revoke every session. Connected sockets are told to
-   * disconnect by the socket layer.
-   */
   async resetPassword(resetToken: string, newPassword: string): Promise<void> {
     const { userId, codeId } = JWTService.verifyPasswordResetToken(resetToken);
     const passwordHash = await bcrypt.hash(newPassword, this.SALT_ROUNDS);
@@ -229,7 +204,6 @@ export class AuthService {
     authEvents.emitCredentialsChanged(userId);
   }
 
-  /** Issue tokens, persist the session and mark the user online. */
   private async createSession(
     user: User,
     ipAddress?: string,
@@ -267,7 +241,6 @@ export class AuthService {
     };
   }
 
-  /** Generate a fresh set, persist the hashes and return the plaintext codes. */
   private async replaceRecoveryCodes(userId: string): Promise<string[]> {
     const codes = generateRecoveryCodes();
     await recoveryDB.replaceAll(

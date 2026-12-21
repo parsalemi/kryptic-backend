@@ -11,7 +11,6 @@ export interface Message {
   sender_key?: string | null;
   iv: string;
   auth_tag: string;
-  /** Source message when this row is a re-encrypted resend. */
   resent_from_message_id?: string | null;
   media_id?: string | null;
   media_type?: MediaType | null;
@@ -67,7 +66,6 @@ export interface ResendRequestRow {
   resolved_at?: Date | string | null;
 }
 
-/** Wire shape returned by the resend-request endpoints and socket events. */
 export interface ResendRequestDTO {
   id: string;
   message_id: string;

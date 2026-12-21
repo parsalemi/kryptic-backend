@@ -53,7 +53,6 @@ const SAFE_USER_COLUMNS = [
   'updated_at',
 ] as const;
 
-/** Escape `%`, `_` and `\` so user input is matched literally by ILIKE. */
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
@@ -66,10 +65,6 @@ function usersQuery(search: string) {
   return query;
 }
 
-/**
- * One page of users, newest first. `search` is matched server-side against the
- * whole table, so it is not limited to the accounts already on screen.
- */
 function listUsers(search: string, limit: number, offset: number): Promise<AdminUserRow[]> {
   return usersQuery(search).orderBy('created_at', 'desc').limit(limit).offset(offset);
 }
@@ -132,11 +127,6 @@ function deleteUser(userId: string): Promise<number> {
   return knex('users').where('id', userId).del();
 }
 
-/**
- * Keep exactly one super admin: the account named in ADMIN_USERNAME. Any
- * other account left with the role (for example after ADMIN_USERNAME changes)
- * is demoted to a regular admin.
- */
 function demoteSuperAdminsExcept(userId: string): Promise<number> {
   return knex('users')
     .where('role', 'super_admin')

@@ -40,9 +40,6 @@ const updatePublicKeyValidation = [
     .withMessage('Public key is required'),
 ];
 
-// Every admin route requires a valid access token whose database role is
-// `admin` or `super_admin`. Role changes are additionally restricted to the
-// bootstrap super admin (`ADMIN_USERNAME`).
 router.use(
   authMiddleware.authenticate.bind(authMiddleware),
   authMiddleware.requireAdmin.bind(authMiddleware),
