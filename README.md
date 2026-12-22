@@ -1,232 +1,363 @@
 # Kryptic Backend
 
-Express + Socket.io + PostgreSQL backend for the Kryptic end-to-end encrypted
-chat app. The Angular client lives in `../kryptic-frontend`.
+Express 5 + Socket.IO + PostgreSQL backend for the Kryptic end-to-end encrypted
+chat app. The Angular client lives in [`../kryptic-frontend`](../kryptic-frontend/README.md).
 
-The server only ever stores ciphertext: message content is encrypted in the
-browser (AES-256-GCM) and the per-message session key is wrapped with the
-recipient's RSA public key. A second copy of the session key is wrapped for the
-sender so they can read their own history.
+The server only ever stores ciphertext: messages are encrypted in the browser
+with AES-256-GCM using a random per-message session key, and the session key is
+wrapped with the recipient's RSA public key (plus a copy wrapped for the sender
+so they can read their own history). The server stores encrypted payloads,
+public keys, ciphertext attachment files and account/session metadata, and
+cannot read message content or files.
 
-## Running the full app with Docker
+## Prerequisites
 
-The Compose file is in the **parent** folder, one level above this repository.
-All credentials, secrets and the bootstrap admin login come from a single
-`.env` file next to `docker-compose.yml` (see `../.env.example`); nothing is
-hardcoded in the Compose file.
+- **Docker path:** Docker Desktop or Docker Engine with Docker Compose v2.
+- **Local path:** Node.js 22+ and npm, plus PostgreSQL 16 running and reachable
+  from this machine.
+- **Secrets:** long random values for `JWT_SECRET` and `JWT_REFRESH_SECRET`
+  (for example generate with `openssl rand -hex 32`).
+
+## How configuration is loaded
+
+`src/app.ts` and `knexfile.ts` load dotenv files from this folder using the
+pattern `.env.<NODE_ENV>`:
+
+| Command | `NODE_ENV` | Env file used | Migrations directory |
+|---|---|---|---|
+| `npm run dev` | `development` (set by script) | `.env.development` | `./src/db/migrations` (TypeScript) |
+| `npm run migrate` | defaults to `development` | `.env.development` | `./src/db/migrations` |
+| `npm start` | `production` (set by script) | `.env.production` | `./dist/src/db/migrations` (compiled JS) |
+| Docker Compose backend | `production` (set by Compose) | environment variables injected by Compose | `./dist/src/db/migrations` |
+
+`.env.*` files are git-ignored; never commit them. When environment variables
+are already set (for example by Docker Compose), they take precedence over
+dotenv values.
+
+### Supported environment variables
+
+| Variable | Required | Default / notes |
+|---|---|---|
+| `NODE_ENV` | set by scripts/Compose | `development` or `production` |
+| `PORT` | no | `3000` |
+| `DB_HOST` | yes | PostgreSQL host, e.g. `localhost` locally or `postgres` in Compose |
+| `DB_PORT` | no | `5432` |
+| `DB_USER` | yes | PostgreSQL user |
+| `DB_PASSWORD` | yes | PostgreSQL password |
+| `DB_NAME` | yes | PostgreSQL database name |
+| `DB_POOL_MIN` | no | `2` |
+| `DB_POOL_MAX` | no | `10` |
+| `JWT_SECRET` | yes | access-token signing secret |
+| `JWT_REFRESH_SECRET` | yes | refresh-token signing secret (use a different value) |
+| `JWT_EXPIRES_IN` | no | `7d` |
+| `JWT_REFRESH_EXPIRES_IN` | no | `30d` |
+| `JWT_2FA_SECRET` | no | blank derives it from `JWT_SECRET` |
+| `JWT_RESET_SECRET` | no | blank derives it from `JWT_SECRET` |
+| `CORS_ORIGIN` | yes | browser origin allowed to call the API directly, e.g. `http://localhost:4200` locally or `http://localhost` for Compose |
+| `ADMIN_USERNAME` | no | 3-50 chars; bootstrap `super_admin` account created/promoted on startup when both admin vars are set |
+| `ADMIN_PASSWORD` | no | at least 8 chars; required together with `ADMIN_USERNAME` |
+
+For Docker Compose, Compose maps its own variables (`POSTGRES_USER`,
+`POSTGRES_PASSWORD`, `POSTGRES_DB`) into the backend's `DB_*` variables; see
+[`../.env.example`](../.env.example).
+
+## Run method 1 - Full stack with Docker Compose (recommended)
+
+The Compose file lives in the parent folder (`../docker-compose.yml`), one
+level above this repository. It starts PostgreSQL, the backend and the
+frontend together.
+
+1. From the parent `kryptic/` folder, create `.env` from the template and edit
+   it:
+
+   ```sh
+   cd ..
+   cp .env.example .env
+   # Windows PowerShell: Copy-Item .env.example .env
+   ```
+
+   Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET`,
+   `JWT_REFRESH_SECRET`, `CORS_ORIGIN`, and optionally `ADMIN_USERNAME` /
+   `ADMIN_PASSWORD`, `FRONTEND_PORT`, token lifetimes and pool sizes.
+
+2. Build and start the stack from `kryptic/`:
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+   Compose builds the backend image from `kryptic-backend/Dockerfile`, starts
+   PostgreSQL and waits for its health check, then starts the backend. The
+   backend container's entrypoint (`docker-entrypoint.sh`) runs
+   `knex migrate:latest` against the compiled migrations and starts
+   `node dist/src/app.js`. The frontend nginx container publishes the app on
+   `FRONTEND_PORT` (default `80`) and proxies `/api`, `/uploads` and
+   `/socket.io` to `backend:3000`. The backend port is not published to the
+   host.
+
+3. Open `http://localhost` (or `http://localhost:<FRONTEND_PORT>`). The backend
+   health endpoint is reachable through the frontend proxy at `/health`.
+
+4. From the `kryptic-backend/` folder you can use the equivalent npm helpers:
+
+   ```sh
+   npm run docker:up     # docker compose -f ../docker-compose.yml up -d --build
+   npm run docker:down   # docker compose -f ../docker-compose.yml down
+   npm run docker:clean  # docker compose -f ../docker-compose.yml down -v
+   ```
+
+   `docker:up:prod`, `docker:down:prod`, and `docker:clean:prod` are aliases for
+   the same commands.
+
+5. To stop or reset from `kryptic/`:
+
+   ```sh
+   docker compose down      # stop, keep database and uploads volumes
+   docker compose down -v   # stop and delete database and uploads volumes
+   ```
+
+### Updating `.env` or code in Compose
+
+From `kryptic/`, edit `.env` or pull new code, then run:
 
 ```sh
-cd ..
-cp .env.example .env       # first run only; then edit .env
 docker compose up -d --build
 ```
 
-Edit `.env` before the first start:
+`docker compose up -d` recreates containers so updated `.env` values take
+effect; `docker compose restart` does **not** reload `.env`. Changing
+`ADMIN_USERNAME` promotes that account to `super_admin` and demotes any other
+`super_admin` to `admin` on the next backend start. Changing `ADMIN_PASSWORD`
+updates the bootstrap admin's password and invalidates its old sessions.
+`POSTGRES_PASSWORD` only takes effect when the database volume is first created:
+change it on an existing volume by wiping data (`docker compose down -v`) or by
+updating the PostgreSQL role password directly.
 
-* `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` - database credentials,
-  shared by the PostgreSQL container and the backend.
-* `JWT_SECRET`, `JWT_REFRESH_SECRET` - long random strings, e.g. generate with
-  `openssl rand -hex 32`.
-* `ADMIN_USERNAME`, `ADMIN_PASSWORD` - the super administrator account the
-  backend creates (or promotes/updates) on startup. Username 3-50 characters,
-  password at least 8 characters. Sign in with it and open **Admin** in the
-  navbar. This is the only account that can add or remove admins.
-* `CORS_ORIGIN`, `FRONTEND_PORT`, pool sizes, token lifetimes and the optional
-  `JWT_2FA_SECRET` / `JWT_RESET_SECRET` (blank derives them from `JWT_SECRET`).
+### Standalone backend image scripts
 
-Open http://localhost (`FRONTEND_PORT` if changed). Only the frontend (nginx)
-is published; it proxies `/api` and `/socket.io` to the backend, and the
-backend container applies migrations on start.
-
-To change `.env` values or deploy new code later, edit/pull and re-run from
-`kryptic/`:
+The backend package also includes:
 
 ```sh
-docker compose up -d --build
+npm run docker:build   # docker build -t kryptic-backend .
+npm run docker:run     # docker run -p 3000:3000 kryptic-backend
 ```
 
-* `docker compose up -d` recreates the containers so updated `.env` values
-  reach the services. `docker compose restart` does **not** reload `.env`.
-* Changing `ADMIN_USERNAME` / `ADMIN_PASSWORD` creates a new admin or updates
-  the existing admin's password on the next backend start; the old password's
-  tokens are invalidated.
-* `POSTGRES_PASSWORD` only takes effect when the database volume is first
-  created. To change it on an existing volume, either wipe the database with
-  `docker compose down -v` or update the role's password inside PostgreSQL to
-  match the new `.env` (then `docker compose up -d`).
-* `docker compose down` stops the stack and keeps data; `docker compose down -v`
-  also removes the database and uploads volumes.
+`docker:run` launches the backend image alone on host port `3000`; it needs a
+reachable PostgreSQL instance configured through runtime environment variables.
+For a complete, configured stack use Docker Compose above.
 
-From this folder the same thing is available as:
+## Run method 2 - Local development (local PostgreSQL + `npm run dev`)
 
-```sh
-npm run docker:up
-npm run docker:down
-npm run docker:clean
-```
+Use this method when running the backend directly on the host for development.
+The Compose `postgres` service is not published on host port `5432`, so the
+host-run backend needs its own reachable PostgreSQL server.
 
-## Running locally (without Docker)
+1. Start PostgreSQL locally and create a database (default example name
+   `kryptic`). Note the host, port, user, password and database name.
 
-1. Start PostgreSQL and create a database (defaults: `kryptic` on
-   `localhost:5432`, user `postgres`).
-2. Create/edit `.env.development` in this folder (git-ignored) with the
-   database credentials (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`,
-   `DB_NAME`) and JWT secrets (`JWT_SECRET`, `JWT_REFRESH_SECRET`). Set
-   `ADMIN_USERNAME` (3-50 chars) and `ADMIN_PASSWORD` (at least 8 chars) there
-   too if you want the bootstrap super admin created on `npm run dev`. See
-   `../.env.example` for every supported variable. Without `ADMIN_USERNAME`,
-   no account is promoted automatically; set an existing account's role in
-   PostgreSQL if you need one (see the admin section below).
-3. Install and start:
+   If you prefer to run PostgreSQL in Docker for local development, publish
+   port `5432` explicitly, for example:
+
+   ```sh
+   docker run --name kryptic-postgres \
+     -e POSTGRES_USER=postgres \
+     -e POSTGRES_PASSWORD=your-password \
+     -e POSTGRES_DB=kryptic \
+     -p 5432:5432 -d postgres:16-alpine
+   ```
+
+2. Install dependencies in `kryptic-backend/`:
 
    ```sh
    npm install
-   npm run migrate     # apply database migrations
-   npm run dev         # tsx watch on http://localhost:3000
    ```
 
-The frontend dev server (`ng serve` in `../kryptic-frontend`) proxies `/api`
-and `/socket.io` to port 3000, so no CORS setup is needed.
+3. Create `.env.development` in `kryptic-backend/` (git-ignored) with your
+   local configuration, for example:
 
-## API
+   ```env
+   NODE_ENV=development
+   PORT=3000
 
-All routes are mounted under `/api`:
+   DB_HOST=localhost
+   DB_PORT=5432
+   DB_USER=postgres
+   DB_PASSWORD=your-password
+   DB_NAME=kryptic
+   DB_POOL_MIN=2
+   DB_POOL_MAX=10
 
-| Area | Routes |
-|------|--------|
-| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/2fa/verify`, `POST /auth/2fa/enable`, `POST /auth/refresh`, `POST /auth/logout` |
-| Users | `GET/PUT /users/me`, `GET /users/:id`, `GET /users/:id/public-key`, `GET /users/search?username=`, `POST /users/status` |
-| Messages | `POST /messages`, `GET /messages/conversations`, `GET /messages/unread`, `GET /messages/:userId`, `POST /messages/:id/read`, `POST /messages/:id/resend-request`, `GET /messages/resend-requests`, `GET /messages/resend-requests/requested`, `POST /messages/resend-requests/:requestId/dismiss` |
-| Media | `POST /media?type=image\|video\|audio\|file` (raw encrypted bytes), `GET /media/:id` (participants only) |
-| Admin | `GET /admin/stats`, `GET /admin/system`, `GET/POST /admin/users?search=&limit=&offset=`, `DELETE /admin/users/:id`, `PATCH /admin/users/:id/role`, `PUT /admin/users/:id/public-key`, `GET /admin/messages?limit=&offset=` |
+   JWT_SECRET=replace-with-a-long-random-secret-at-least-32-chars
+   JWT_REFRESH_SECRET=replace-with-a-different-long-random-secret
+   JWT_EXPIRES_IN=7d
+   JWT_REFRESH_EXPIRES_IN=30d
 
-Admin routes require a valid access token whose database role is `admin` or
-`super_admin`; regular users receive `403`. `GET /admin/users` searches
-usernames server-side (`ILIKE`, case-insensitive) and paginates newest first
-(default 10 per page, max 100). `GET /admin/messages` paginates newest first
-(default 20 per page, max 100). The bootstrap account from
-`ADMIN_USERNAME` / `ADMIN_PASSWORD` is the single `super_admin`: only it can
-create admin accounts, change roles or delete admins. Simple admins can still
-manage regular users, public keys and encrypted messages. The super admin role
-cannot be granted through the API - change `ADMIN_USERNAME` and restart (the
-previous super admin is demoted to `admin`).
+   CORS_ORIGIN=http://localhost:4200
 
-To promote an existing account without `ADMIN_USERNAME` (for example in local
-development), update it directly and restart the backend:
+   # Optional: bootstrap super admin created/promoted on startup
+   ADMIN_USERNAME=admin
+   ADMIN_PASSWORD=replace-with-an-8-plus-char-password
+   ```
 
-```sql
-UPDATE users SET role = 'super_admin', updated_at = now() WHERE username = 'parsalemi';
-```
+   If `ADMIN_USERNAME` is omitted, no account is promoted automatically; set an
+   existing account's role directly in PostgreSQL if you need an admin (see the
+   admin notes below).
 
-Keep exactly one `super_admin`: when `ADMIN_USERNAME` is set, the next backend
-start promotes that account and demotes any other `super_admin` to `admin`.
+4. Apply the development database migrations:
 
-Specific user routes (`/me`, `/search`, `/:id/public-key`) are registered
-before `/:id` so they are not swallowed by the id parameter.
+   ```sh
+   npm run migrate
+   ```
 
-### Resend requests
+5. Start the watch-mode dev server:
 
-When a recipient's browser no longer holds the private key that can decrypt an
-old message (`[unable to decrypt]`), the recipient can ask the sender to resend
-it for their current public key. The migration
-`20261219000000_add_resend_requests` adds the `resend_requests` table, the
-`messages.resent_from_message_id` column, and updates the read-message cleanup
-trigger.
+   ```sh
+   npm run dev
+   ```
 
-* `POST /messages/:messageId/resend-request` (recipient only): requires the
-  requester to be the original receiver and to already have a `public_key`
-  (otherwise `400` `"Generate a new key pair before asking for a resend"`).
-  There is one row per `(message_id, requester_id)`; asking again re-opens a
-  dismissed/sent row to `pending`. A `pending` request protects its source
-  message from permanent expiry (30 minutes after read / 7 days after send) and
-  the expired-media sweep, and emits `resend_requested` to the sender's
-  personal room.
-* `GET /messages/resend-requests`: pending requests addressed to the
-  authenticated sender, including the active source `message` so the client
-  can decrypt its own copy for review. `GET /messages/resend-requests/requested`
-  lists the recipient's requests so bubbles can show `Resend requested` /
-  `Resent` state.
-* `POST /messages/resend-requests/:requestId/dismiss` (sender only): marks a
-  pending request `dismissed` and emits `resend_request_resolved` to both
-  parties. The recipient may ask again later.
-* `send_message` (Socket.io) or `POST /messages` accepts `resentFromMessageId`
-  (`resent_from_message_id`): the source must be the sender's own message to
-  the same recipient. Creating the resent message marks all its pending
-  requests `sent` and emits `resend_request_resolved` to both parties, so the
-  recipient's old bubble updates while the fresh readable bubble is tagged
-  `Resent`. Deleting a message permanently removes it (and its pending requests
-  via the foreign-key cascade); pending-request sources are skipped by
-  `purgeExpiredMessages()` and `getExpiredMediaPaths()`.
+   This runs `tsx watch src/app.ts` with `NODE_ENV=development` and listens on
+   `http://localhost:3000`. Verify with `GET http://localhost:3000/`, which
+   returns a JSON `{ status: 'OK', ... }` response.
 
-### Message retention
+6. Start the frontend dev server (`npm start` in `../kryptic-frontend`) and open
+   `http://localhost:4200`; its proxy forwards `/api` and `/socket.io` to port
+   `3000`, so no CORS setup is needed in dev.
 
-Expired messages are permanently deleted from the database, never left behind
-as soft-deleted rows for the admin messages view:
+## Run method 3 - Local compiled production build (`npm start`)
 
-* **Read messages** are deleted 30 minutes after `read_at` (both by the
-  5-minute cleanup job and by the read trigger).
-* **Unread messages** are deleted 7 days after they were sent (`created_at`).
-* `DELETE /messages/:messageId` permanently deletes the row immediately.
-* Messages referenced by a `pending` resend request are exempt from expiry
-  until the request is resolved.
-* Attachment files belonging to deleted rows are unlinked unless another
-  active message still references the same media path.
-* Migration `20261220000000_hard_delete_expired_messages` removes any legacy
-  soft-deleted rows and updates the read trigger; its `down` restores the
-  previous trigger.
+1. Ensure PostgreSQL is running and reachable.
 
-### Encrypted media storage
+2. Install dependencies and create `.env.production` in `kryptic-backend/`
+   (git-ignored) with production values (`NODE_ENV=production`, `PORT`, `DB_*`,
+   strong `JWT_*` secrets, `CORS_ORIGIN`, and optional `ADMIN_USERNAME` /
+   `ADMIN_PASSWORD`).
 
-The browser encrypts each attachment with AES-256-GCM and uploads only the
-ciphertext. The server stores files in `uploads/media/<uploaderId>/<mediaId>.bin`
-and records the path on the message row. Accepted type values are `image`,
-`video`, `audio`, and `file` (generic safe documents, archives, and binaries;
-the client-side picker restricts uploads to an allowlist). The attachment
-key/IV/name/MIME travel inside the already-encrypted message content, so the
-server cannot read them.
-`GET /media/:id` authorizes the caller against the owning active message and
-returns 404 to anyone else. Only `uploads/profile` is served statically; the
-media tree is not publicly reachable. Read and unread messages are permanently
-deleted according to the retention rules above and their attachment files are
-removed with them, while a pending resend request keeps the source alive.
-Resent media messages reuse the sender's existing file id
-(`mediaId`/`mediaType`) on a new active message row; deleting one message only
-removes the file when no active message still references its path.
+3. Compile TypeScript:
 
-## Sockets
+   ```sh
+   npm install
+   npm run build
+   ```
 
-Connect to the default namespace with the access token:
+   This emits `dist/src/app.js`, compiled migrations under
+   `dist/src/db/migrations`, and `dist/knexfile.js`.
+
+4. Apply the compiled production migrations (the same step performed by the
+   Docker entrypoint):
+
+   ```sh
+   npx cross-env NODE_ENV=production knex migrate:latest
+   ```
+
+5. Start the compiled server:
+
+   ```sh
+   npm start
+   ```
+
+   This runs `cross-env NODE_ENV=production node dist/src/app.js` with
+   `.env.production` loaded, listening on `http://localhost:3000` (or `PORT`).
+
+**Note:** development migrations are `.ts` files and production migrations are
+compiled `.js` files; avoid pointing a development run and a production run at
+the same database.
+
+## Database migrations and admin bootstrap
+
+- Migrations live in `src/db/migrations/` and are run with Knex; the migration
+  history table is `knex_migrations`.
+- `npm run migrate` applies migrations for development (`src/db/migrations`).
+- `npm run migrate:rollback` rolls back the last production/development batch
+  using the active Knex config.
+- `npm run seed` runs Knex seeds from the configured seeds directory; the seed
+  directory is currently empty unless you add seeds.
+- On startup (`ensureBootstrapAdmin`), if both `ADMIN_USERNAME` and
+  `ADMIN_PASSWORD` are set, the backend creates that account as `super_admin` if
+  it does not exist, or promotes it and updates its password as needed. It is
+  the single `super_admin`; any other `super_admin` is demoted to `admin`.
+- To promote an existing account manually when not using `ADMIN_*` variables,
+  update it in PostgreSQL and restart the backend:
+
+  ```sql
+  UPDATE users SET role = 'super_admin', updated_at = now() WHERE username = 'your-username';
+  ```
+
+## API and Socket.IO overview
+
+All HTTP API routes are mounted under `/api`:
+
+- `/api/auth` - register, login, TOTP 2FA verify/enable, refresh, logout,
+  recovery codes.
+- `/api/users` - own profile, user lookup/search, public keys, status.
+- `/api/messages` - send/list messages and conversations, mark read, resend
+  requests.
+- `/api/media` - upload/download encrypted attachment bytes (accessible only to
+  conversation participants).
+- `/api/admin` - admin stats/system info, user management, role/public-key
+  updates and encrypted message listing (requires an admin or super_admin
+  token).
+
+Error responses are JSON in the standardized shape `{ code, message }` with
+sanitized messages intended for clients; the frontend localizes known error
+codes.
+
+Socket.IO uses the default namespace and authenticates with the access token:
 
 ```js
 io({ path: '/socket.io', auth: { token } });
 ```
 
-Do **not** call `io('/socket.io')` — that is parsed as a namespace and fails
-with "Invalid namespace".
+Do **not** call `io('/socket.io')` - Socket.IO parses that argument as a
+namespace and fails with "Invalid namespace". Client events include
+`join_conversation`, `send_message` (accepts optional `senderKey` and
+`resentFromMessageId`), `mark_read`, `typing_start`, `typing_stop`. Server
+events include `message_received`, `new_message`, `message_read`,
+`presence_update`, `resend_requested` and `resend_request_resolved`.
 
-Client → server: `join_conversation`, `send_message` (accepts optional
-`senderKey` and `resentFromMessageId`), `mark_read`, `typing_start`,
-`typing_stop`.
-Server → client: `message_received`, `new_message`, `message_read`,
-`presence_update`, `resend_requested` and `resend_request_resolved` (both
-payload `{ request }` with the request row, requester username and source
-message when included).
+## Message retention and encrypted media
+
+- Read messages are permanently deleted 30 minutes after `read_at`; unread
+  messages are deleted 7 days after `created_at`. Both the cleanup job and the
+  database read trigger enforce this.
+- Messages referenced by a `pending` resend request are exempt from expiry until
+  that request is resolved.
+- Attachment ciphertext is stored under
+  `uploads/media/<uploaderId>/<mediaId>.bin`; only `uploads/profile` is served
+  statically. `GET /api/media/:id` authorizes the caller against the owning
+  active message and returns 404 to anyone else.
+- Deleting a message unlinks its attachment file unless another active message
+  still references the same media path; resent attachment messages reuse the
+  sender's uploaded file id/type.
+- Resend requests let a recipient whose browser no longer holds the private key
+  ask the sender to re-encrypt an unreadable message for their current public
+  key. The sender can resend or dismiss pending requests, and both sides are
+  notified live. See the migrations and service code for full details.
 
 ## Scripts
 
 | Command | Purpose |
-|---------|---------|
-| `npm run dev` | watch-mode dev server (`tsx`) |
-| `npm run build` | compile to `dist/` |
-| `npm start` | run the compiled server (`dist/src/app.js`) |
-| `npm run migrate` | apply Knex migrations |
-| `npm run migrate:rollback` | roll back the last batch |
+|---|---|
+| `npm run dev` | Watch-mode development server (`tsx watch src/app.ts`, `NODE_ENV=development`) |
+| `npm run build` | Compile TypeScript to `dist/` (`dist/src/app.js`, `dist/knexfile.js`) |
+| `npm start` | Run the compiled server (`NODE_ENV=production node dist/src/app.js`) |
+| `npm run migrate` | Apply Knex migrations |
+| `npm run migrate:rollback` | Roll back the last migration batch |
+| `npm run seed` | Run Knex seeds |
+| `npm run docker:build` | Build the `kryptic-backend` Docker image |
+| `npm run docker:run` | Run the backend image alone on port `3000` |
+| `npm run docker:up` | `docker compose -f ../docker-compose.yml up -d --build` |
+| `npm run docker:down` | `docker compose -f ../docker-compose.yml down` |
+| `npm run docker:clean` | `docker compose -f ../docker-compose.yml down -v` |
+| `npm run docker:up:prod` / `docker:down:prod` / `docker:clean:prod` | Aliases for the matching Compose scripts above |
+
+There is no `npm test` script in this project; verify changes with
+`npm run build`.
 
 ## Production notes
 
-* `npm run build` emits to `dist/src/...` (the TypeScript `rootDir` is the
-  project root), with `dist/knexfile.js` next to it.
-* The production entrypoint (`docker-entrypoint.sh`) runs
-  `knex migrate:latest` and then `node dist/src/app.js`.
-* Dev migrations are `.ts` files and production migrations are `.js`; do not
-  point the two modes at the same database.
+- `npm run build` emits to `dist/src/...` because the TypeScript `rootDir` is
+  the project root; `dist/knexfile.js` sits alongside the emitted source.
+- The production Docker entrypoint (`docker-entrypoint.sh`) runs
+  `knex migrate:latest` and then `exec node dist/src/app.js`.
+- The frontend nginx container proxies `/api/`, `/uploads/`, `/socket.io/` and
+  `/health` to `http://backend:3000`; only the frontend port is published.
