@@ -1,8 +1,8 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
-import dotenv from 'dotenv';
+import { loadEnv } from '../configs/load-env.js';
 
-dotenv.config({ path: `.env.${process.env['NODE_ENV']}` });
+loadEnv();
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 12;

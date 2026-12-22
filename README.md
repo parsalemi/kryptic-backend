@@ -20,31 +20,35 @@ cannot read message content or files.
 
 ## How configuration is loaded
 
-`src/app.ts` and `knexfile.ts` load dotenv files from this folder using the
-pattern `.env.<NODE_ENV>`:
+`src/configs/load-env.ts` and `knexfile.ts` load dotenv files from this
+folder. Local development prefers `.env.dev` and falls back to
+`.env.development`; production mode uses `.env.<NODE_ENV>` (`.env.production`).
+Existing process/container environment variables are never overridden
+(`override: false`).
 
 | Command | `NODE_ENV` | Env file used | Migrations directory |
 |---|---|---|---|
-| `npm run dev` | `development` (set by script) | `.env.development` | `./src/db/migrations` (TypeScript) |
-| `npm run migrate` | defaults to `development` | `.env.development` | `./src/db/migrations` |
+| `npm run dev` | `development` (set by script) | `.env.dev` (falls back to `.env.development`) | `./src/db/migrations` (TypeScript) |
+| `npm run migrate` | defaults to `development` | `.env.dev` (falls back to `.env.development`) | `./src/db/migrations` |
 | `npm start` | `production` (set by script) | `.env.production` | `./dist/src/db/migrations` (compiled JS) |
-| Docker Compose backend | `production` (set by Compose) | environment variables injected by Compose | `./dist/src/db/migrations` |
+| Docker Compose backend | `production` (set by Dockerfile) | `kryptic/.env` loaded by Compose `env_file` | `./dist/src/db/migrations` |
 
-`.env.*` files are git-ignored; never commit them. When environment variables
-are already set (for example by Docker Compose), they take precedence over
-dotenv values.
+`.env.*` files are git-ignored; never commit them. In Docker production, the
+backend container does not bundle `.env.production`; its environment comes from
+the parent `kryptic/.env` file via Compose's `env_file`, and dotenv never
+overrides those values.
 
 ### Supported environment variables
 
 | Variable | Required | Default / notes |
 |---|---|---|
-| `NODE_ENV` | set by scripts/Compose | `development` or `production` |
-| `PORT` | no | `3000` |
+| `NODE_ENV` | set by scripts/Dockerfile | `development` or `production` (fixed to `production` in the Docker image) |
+| `PORT` | no | `3000` (fixed to `3000` in the Docker image) |
 | `DB_HOST` | yes | PostgreSQL host, e.g. `localhost` locally or `postgres` in Compose |
 | `DB_PORT` | no | `5432` |
-| `DB_USER` | yes | PostgreSQL user |
-| `DB_PASSWORD` | yes | PostgreSQL password |
-| `DB_NAME` | yes | PostgreSQL database name |
+| `DB_USER` | yes | PostgreSQL user; falls back to `POSTGRES_USER` when omitted |
+| `DB_PASSWORD` | yes | PostgreSQL password; falls back to `POSTGRES_PASSWORD` when omitted |
+| `DB_NAME` | yes | PostgreSQL database name; falls back to `POSTGRES_DB` when omitted |
 | `DB_POOL_MIN` | no | `2` |
 | `DB_POOL_MAX` | no | `10` |
 | `JWT_SECRET` | yes | access-token signing secret |
@@ -53,12 +57,17 @@ dotenv values.
 | `JWT_REFRESH_EXPIRES_IN` | no | `30d` |
 | `JWT_2FA_SECRET` | no | blank derives it from `JWT_SECRET` |
 | `JWT_RESET_SECRET` | no | blank derives it from `JWT_SECRET` |
+| `RECOVERY_CODE_PEPPER` | no | blank derives it from `JWT_SECRET` |
 | `CORS_ORIGIN` | yes | browser origin allowed to call the API directly, e.g. `http://localhost:4200` locally or `http://localhost` for Compose |
 | `ADMIN_USERNAME` | no | 3-50 chars; bootstrap `super_admin` account created/promoted on startup when both admin vars are set |
 | `ADMIN_PASSWORD` | no | at least 8 chars; required together with `ADMIN_USERNAME` |
 
-For Docker Compose, Compose maps its own variables (`POSTGRES_USER`,
-`POSTGRES_PASSWORD`, `POSTGRES_DB`) into the backend's `DB_*` variables; see
+In Docker Compose, the parent `kryptic/.env` is passed to both the postgres and
+backend containers with `env_file` (no environment variables are defined in
+`docker-compose.yml`). The postgres container reads `POSTGRES_USER`,
+`POSTGRES_PASSWORD`, `POSTGRES_DB`; the backend reads `DB_HOST=postgres`,
+`DB_PORT=5432`, and the matching backend variables (with `DB_USER` /
+`DB_PASSWORD` / `DB_NAME` falling back to the `POSTGRES_*` values). See
 [`../.env.example`](../.env.example).
 
 ## Run method 1 - Full stack with Docker Compose (recommended)
@@ -76,9 +85,13 @@ frontend together.
    # Windows PowerShell: Copy-Item .env.example .env
    ```
 
-   Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET`,
-   `JWT_REFRESH_SECRET`, `CORS_ORIGIN`, and optionally `ADMIN_USERNAME` /
-   `ADMIN_PASSWORD`, `FRONTEND_PORT`, token lifetimes and pool sizes.
+   Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST=postgres`,
+   `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGIN`, and optionally
+   `ADMIN_USERNAME` / `ADMIN_PASSWORD`, token lifetimes and pool sizes. The
+   parent `docker-compose.yml` defines no environment variables; it loads this
+   `.env` via `env_file` for both postgres and backend. The backend uses
+   `POSTGRES_*` as credential fallbacks, so do not duplicate credentials unless
+   you intentionally need different `DB_*` overrides.
 
 2. Build and start the stack from `kryptic/`:
 
@@ -90,13 +103,12 @@ frontend together.
    PostgreSQL and waits for its health check, then starts the backend. The
    backend container's entrypoint (`docker-entrypoint.sh`) runs
    `knex migrate:latest` against the compiled migrations and starts
-   `node dist/src/app.js`. The frontend nginx container publishes the app on
-   `FRONTEND_PORT` (default `80`) and proxies `/api`, `/uploads` and
-   `/socket.io` to `backend:3000`. The backend port is not published to the
-   host.
+   `node dist/src/app.js`. The frontend nginx container is published on host
+   port `80` and proxies `/api`, `/uploads`, `/socket.io` and `/health` to
+   `backend:3000`. The backend port is not published to the host.
 
-3. Open `http://localhost` (or `http://localhost:<FRONTEND_PORT>`). The backend
-   health endpoint is reachable through the frontend proxy at `/health`.
+3. Open `http://localhost`. The backend health endpoint is reachable through
+   the frontend proxy at `/health`.
 
 4. From the `kryptic-backend/` folder you can use the equivalent npm helpers:
 
@@ -172,8 +184,9 @@ host-run backend needs its own reachable PostgreSQL server.
    npm install
    ```
 
-3. Create `.env.development` in `kryptic-backend/` (git-ignored) with your
-   local configuration, for example:
+3. Create `.env.dev` in `kryptic-backend/` (git-ignored; `.env.development` is
+   still accepted as a legacy fallback) with your local configuration, for
+   example:
 
    ```env
    NODE_ENV=development

@@ -1,9 +1,9 @@
 import jwt from 'jsonwebtoken';
-import dotenv from 'dotenv';
 import type { UserRole } from '../models/user.model.js';
 import { ApiError } from '../utils/api-error.js';
+import { loadEnv } from './load-env.js';
 
-dotenv.config({path: `.env.${process.env['NODE_ENV']}`});
+loadEnv();
 
 const JWT_SECRET = process.env['JWT_SECRET'] || '';
 const JWT_RESRESH_SECRET = process.env['JWT_REFRESH_SECRET'] || '';
