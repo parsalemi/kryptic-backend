@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
-import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server as SocketServer } from 'socket.io';
 import authRoute from './routes/auth.route.js';
@@ -14,8 +13,9 @@ import { initSockets } from './sockets/index.js';
 import { startMessageCleanupJob } from './jobs/message-cleanup.job.js';
 import { ensureBootstrapAdmin } from './services/admin.service.js';
 import { sendError, toErrorPayload } from './utils/api-error.js';
+import { loadEnv } from './configs/load-env.js';
 
-dotenv.config({ path: `.env.${process.env['NODE_ENV']}` });
+loadEnv();
 
 process.on('uncaughtException', (error) => {
   console.error('[crash] Uncaught exception:', error);
