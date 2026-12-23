@@ -30,8 +30,10 @@ Existing process/container environment variables are never overridden
 |---|---|---|---|
 | `npm run dev` | `development` (set by script) | `.env.dev` (falls back to `.env.development`) | `./src/db/migrations` (TypeScript) |
 | `npm run migrate` | defaults to `development` | `.env.dev` (falls back to `.env.development`) | `./src/db/migrations` |
+| `npm run prod` | `production` (via `npm start`) | `.env.production` | `./dist/src/db/migrations` (compiled JS, after `npm run build`) |
 | `npm start` | `production` (set by script) | `.env.production` | `./dist/src/db/migrations` (compiled JS) |
 | Docker Compose backend | `production` (set by Dockerfile) | `kryptic/.env` loaded by Compose `env_file` | `./dist/src/db/migrations` |
+| Standalone backend Docker image | `production` (set by Dockerfile) | `.env.development` (`docker:dev`) or `.env.production` (`docker:prod`) | `./dist/src/db/migrations` |
 
 `.env.*` files are git-ignored; never commit them. In Docker production, the
 backend container does not bundle `.env.production`; its environment comes from
@@ -113,18 +115,7 @@ frontend together.
    proxy). The backend health endpoint is reachable through the frontend proxy
    at `/health`.
 
-4. From the `kryptic-backend/` folder you can use the equivalent npm helpers:
-
-   ```sh
-   npm run docker:up     # docker compose -f ../docker-compose.yml up -d --build
-   npm run docker:down   # docker compose -f ../docker-compose.yml down
-   npm run docker:clean  # docker compose -f ../docker-compose.yml down -v
-   ```
-
-   `docker:up:prod`, `docker:down:prod`, and `docker:clean:prod` are aliases for
-   the same commands.
-
-5. To stop or reset from `kryptic/`:
+4. To stop or reset from `kryptic/`:
 
    ```sh
    docker compose down      # stop, keep database and uploads volumes
@@ -150,16 +141,35 @@ updating the PostgreSQL role password directly.
 
 ### Standalone backend image scripts
 
-The backend package also includes:
+The backend can also be built and run on its own from `kryptic-backend/`
+without using the parent Compose file. These scripts always target this
+project's own `Dockerfile`:
 
 ```sh
-npm run docker:build   # docker build -t kryptic-backend .
-npm run docker:run     # docker run -p 3000:3000 kryptic-backend
+npm run docker:build       # docker build --file Dockerfile --tag kryptic-backend .
+npm run docker:build:dev   # build kryptic-backend:dev
+npm run docker:build:prod  # build kryptic-backend:prod
+npm run docker:dev         # build and run the backend in the foreground
+npm run docker:prod        # build and run the backend detached
 ```
 
-`docker:run` launches the backend image alone on host port `3000`; it needs a
-reachable PostgreSQL instance configured through runtime environment variables.
-For a complete, configured stack use Docker Compose above.
+- `docker:dev` requires `.env.development`, runs the image with `--rm` in the
+  foreground, publishes port `3000`, and stores uploads in the
+  `kryptic_backend_uploads_dev` named volume. The image ships only the compiled
+  production build, so the container still runs with `NODE_ENV=production`
+  (required for the compiled migrations); the env file supplies the database,
+  JWT and CORS values. Stop it with `Ctrl+C`.
+- `docker:prod` requires `.env.production`, runs detached as container
+  `kryptic-backend-prod` with `--restart unless-stopped`, publishes port
+  `3000`, and stores uploads in the `kryptic_backend_uploads` named volume.
+  Follow logs with `docker logs -f kryptic-backend-prod` and stop/remove it with
+  `docker rm -f kryptic-backend-prod`.
+- Neither script starts PostgreSQL: set `DB_HOST` to a database reachable from
+  inside the container (for example `host.docker.internal` when PostgreSQL runs
+  on the host). Both scripts add the `host.docker.internal:host-gateway` host
+  mapping.
+- The parent Compose stack remains the recommended way to run PostgreSQL,
+  backend and frontend together.
 
 ## Run method 2 - Local development (local PostgreSQL + `npm run dev`)
 
@@ -273,6 +283,7 @@ host-run backend needs its own reachable PostgreSQL server.
 
    This runs `cross-env NODE_ENV=production node dist/src/app.js` with
    `.env.production` loaded, listening on `http://localhost:3000` (or `PORT`).
+   `npm run prod` runs `npm run build` followed by `npm start` in one command.
 
 **Note:** development migrations are `.ts` files and production migrations are
 compiled `.js` files; avoid pointing a development run and a production run at
@@ -354,17 +365,17 @@ events include `message_received`, `new_message`, `message_read`,
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Watch-mode development server (`tsx watch src/app.ts`, `NODE_ENV=development`) |
+| `npm run prod` | Compile TypeScript, then run the compiled production server (`npm run build && npm start`) |
 | `npm run build` | Compile TypeScript to `dist/` (`dist/src/app.js`, `dist/knexfile.js`) |
 | `npm start` | Run the compiled server (`NODE_ENV=production node dist/src/app.js`) |
 | `npm run migrate` | Apply Knex migrations |
 | `npm run migrate:rollback` | Roll back the last migration batch |
 | `npm run seed` | Run Knex seeds |
-| `npm run docker:build` | Build the `kryptic-backend` Docker image |
-| `npm run docker:run` | Run the backend image alone on port `3000` |
-| `npm run docker:up` | `docker compose -f ../docker-compose.yml up -d --build` |
-| `npm run docker:down` | `docker compose -f ../docker-compose.yml down` |
-| `npm run docker:clean` | `docker compose -f ../docker-compose.yml down -v` |
-| `npm run docker:up:prod` / `docker:down:prod` / `docker:clean:prod` | Aliases for the matching Compose scripts above |
+| `npm run docker:build` | Build the `kryptic-backend` image from the backend `Dockerfile` |
+| `npm run docker:build:dev` | Build the `kryptic-backend:dev` image from the backend `Dockerfile` |
+| `npm run docker:build:prod` | Build the `kryptic-backend:prod` image from the backend `Dockerfile` |
+| `npm run docker:dev` | Build and run the backend image in the foreground with `.env.development` |
+| `npm run docker:prod` | Build and run the detached `kryptic-backend-prod` container with `.env.production` |
 
 There is no `npm test` script in this project; verify changes with
 `npm run build`.

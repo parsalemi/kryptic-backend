@@ -6,18 +6,16 @@
   "scripts": {
     "build": "tsc",
     "dev": "cross-env NODE_ENV=development tsx watch src/app.ts",
+    "prod": "npm run build && npm start",
     "start": "cross-env NODE_ENV=production node dist/src/app.js",
     "migrate": "knex migrate:latest",
     "migrate:rollback": "knex migrate:rollback",
     "seed": "knex seed:run",
-    "docker:build": "docker build -t kryptic-backend .",
-    "docker:run": "docker run -p 3000:3000 kryptic-backend",
-    "docker:up": "docker compose -f ../docker-compose.yml up -d --build",
-    "docker:down": "docker compose -f ../docker-compose.yml down",
-    "docker:clean": "docker compose -f ../docker-compose.yml down -v",
-    "docker:up:prod": "npm run docker:up",
-    "docker:down:prod": "npm run docker:down",
-    "docker:clean:prod": "npm run docker:clean"
+    "docker:build": "docker build --file Dockerfile --tag kryptic-backend .",
+    "docker:build:dev": "docker build --file Dockerfile --tag kryptic-backend:dev .",
+    "docker:build:prod": "docker build --file Dockerfile --tag kryptic-backend:prod .",
+    "docker:dev": "npm run docker:build:dev && docker run --rm --init --env-file .env.development --env NODE_ENV=production --add-host host.docker.internal:host-gateway --publish 3000:3000 --volume kryptic_backend_uploads_dev:/app/uploads kryptic-backend:dev",
+    "docker:prod": "npm run docker:build:prod && docker run --detach --name kryptic-backend-prod --restart unless-stopped --env-file .env.production --add-host host.docker.internal:host-gateway --publish 3000:3000 --volume kryptic_backend_uploads:/app/uploads kryptic-backend:prod"
   },
   "nodemonConfig": {
     "delay": 0
