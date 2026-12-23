@@ -1,7 +1,8 @@
 # Kryptic Backend
 
 Express 5 + Socket.IO + PostgreSQL backend for the Kryptic end-to-end encrypted
-chat app. The Angular client lives in [`../kryptic-frontend`](../kryptic-frontend/README.md).
+chat app. It works with the Angular frontend in
+[`../kryptic-frontend`](../kryptic-frontend/README.md).
 
 The server only ever stores ciphertext: messages are encrypted in the browser
 with AES-256-GCM using a random per-message session key, and the session key is
@@ -10,15 +11,43 @@ so they can read their own history). The server stores encrypted payloads,
 public keys, ciphertext attachment files and account/session metadata, and
 cannot read message content or files.
 
+```text
+kryptic/                         <- parent folder (holds docker-compose.yml)
+├── docker-compose.yml           <- runs postgres + backend + frontend together
+├── kryptic-backend/             <- this Express + Socket.IO backend
+└── kryptic-frontend/            <- Angular 22 frontend
+```
+
+## What this service does
+
+- **Ciphertext-only storage:** messages and attachments are encrypted in the
+  browser; the backend stores encrypted envelopes, public keys, ciphertext files
+  and account/session metadata.
+- **Authentication:** username-only accounts with password login, Google
+  Authenticator (TOTP) 2FA, refresh tokens and recovery codes.
+- **Messaging and presence:** real-time messages and conversation history over
+  Socket.IO, read receipts, typing indicators and online presence.
+- **Encrypted attachments:** uploads and downloads for encrypted media, limited
+  to conversation participants, with file metadata stored in the encrypted
+  message envelope.
+- **Resend requests:** recipients can ask the sender to re-encrypt an old
+  message for their current public key; senders can resend or dismiss requests.
+- **Retention:** read messages expire 30 minutes after being read; unread
+  messages expire after 7 days, including their attachment files.
+- **Admin tools:** a single bootstrap `super_admin` can manage users, roles and
+  inspect encrypted message metadata through `/api/admin`.
+
 ## Prerequisites
 
-- **Docker path:** Docker Desktop or Docker Engine with Docker Compose v2.
+- **Docker path:** Docker Desktop or Docker Engine with Compose v2.
 - **Local path:** Node.js 22+ and npm, plus PostgreSQL 16 running and reachable
   from this machine.
 - **Secrets:** long random values for `JWT_SECRET` and `JWT_REFRESH_SECRET`
   (for example generate with `openssl rand -hex 32`).
 
-## How configuration is loaded
+## Configuration
+
+### How configuration is loaded
 
 `src/configs/load-env.ts` and `knexfile.ts` load dotenv files from this
 folder. Local development prefers `.env.dev` and falls back to
@@ -35,10 +64,11 @@ Existing process/container environment variables are never overridden
 | Docker Compose backend | `production` (set by Dockerfile) | `kryptic/.env` loaded by Compose `env_file` | `./dist/src/db/migrations` |
 | Standalone backend Docker image | `production` (set by Dockerfile) | `.env.development` (`docker:dev`) or `.env.production` (`docker:prod`) | `./dist/src/db/migrations` |
 
-`.env.*` files are git-ignored; never commit them. In Docker production, the
+`.env.*` files are git-ignored; never commit them. In Docker Compose, the
 backend container does not bundle `.env.production`; its environment comes from
 the parent `kryptic/.env` file via Compose's `env_file`, and dotenv never
-overrides those values.
+overrides those values. The standalone Docker scripts read the env file directly
+from this folder with Docker's `--env-file`.
 
 ### Supported environment variables
 
@@ -115,7 +145,7 @@ frontend together.
    proxy). The backend health endpoint is reachable through the frontend proxy
    at `/health`.
 
-4. To stop or reset from `kryptic/`:
+4. Stop or reset from `kryptic/`:
 
    ```sh
    docker compose down      # stop, keep database and uploads volumes
@@ -139,11 +169,11 @@ updates the bootstrap admin's password and invalidates its old sessions.
 change it on an existing volume by wiping data (`docker compose down -v`) or by
 updating the PostgreSQL role password directly.
 
-### Standalone backend image scripts
+## Run method 2 - Standalone backend Docker image (`docker:dev` / `docker:prod`)
 
 The backend can also be built and run on its own from `kryptic-backend/`
-without using the parent Compose file. These scripts always target this
-project's own `Dockerfile`:
+without the parent Compose stack. These scripts always target this project's
+own `Dockerfile`:
 
 ```sh
 npm run docker:build       # docker build --file Dockerfile --tag kryptic-backend .
@@ -171,7 +201,7 @@ npm run docker:prod        # build and run the backend detached
 - The parent Compose stack remains the recommended way to run PostgreSQL,
   backend and frontend together.
 
-## Run method 2 - Local development (local PostgreSQL + `npm run dev`)
+## Run method 3 - Local development with `npm run dev`
 
 Use this method when running the backend directly on the host for development.
 The Compose `postgres` service is not published on host port `5432`, so the
@@ -249,7 +279,7 @@ host-run backend needs its own reachable PostgreSQL server.
    `http://localhost:4200`; its proxy forwards `/api` and `/socket.io` to port
    `3000`, so no CORS setup is needed in dev.
 
-## Run method 3 - Local compiled production build (`npm start`)
+## Run method 4 - Production build (`npm run prod` / `npm start`)
 
 1. Ensure PostgreSQL is running and reachable.
 
@@ -380,6 +410,31 @@ events include `message_received`, `new_message`, `message_read`,
 There is no `npm test` script in this project; verify changes with
 `npm run build`.
 
+## Project structure
+
+```text
+Dockerfile              - multi-stage Node 22 image (build + production runtime)
+docker-entrypoint.sh    - runs compiled migrations, then starts the server
+knexfile.ts             - development/production Knex config
+src/
+  app.ts                - Express + Socket.IO server entry point
+  configs/              - dotenv loading and database config
+  controllers/          - request handlers
+  db/
+    migrations/         - Knex migrations (TypeScript)
+    queries/            - database query helpers
+    seeds/              - Knex seeds
+  events/               - domain event helpers
+  jobs/                 - scheduled cleanup jobs
+  middlewares/          - auth, validation, error handling
+  models/               - domain models
+  routes/               - /api route definitions
+  services/             - business logic (auth, users, messages, media, admin)
+  sockets/              - Socket.IO event handlers
+  types/                - shared TypeScript types
+  utils/                - helpers (errors, crypto, formatting)
+```
+
 ## Production notes
 
 - `npm run build` emits to `dist/src/...` because the TypeScript `rootDir` is
@@ -388,3 +443,14 @@ There is no `npm test` script in this project; verify changes with
   `knex migrate:latest` and then `exec node dist/src/app.js`.
 - The frontend nginx container proxies `/api/`, `/uploads/`, `/socket.io/` and
   `/health` to `http://backend:3000`; only the frontend port is published.
+- The standalone Docker image scripts target this repository's `Dockerfile` and
+  do not use the parent Compose file.
+- In Compose production, `.env` values come from the parent `kryptic/.env` via
+  `env_file`; changing them requires `docker compose up -d` to recreate the
+  container.
+
+## Tech stack
+
+Node.js 22, TypeScript, Express 5, Socket.IO, PostgreSQL 16, Knex, JWT,
+bcryptjs, speakeasy for TOTP, multer for encrypted uploads, Helmet,
+compression, express-rate-limit and dotenv.
