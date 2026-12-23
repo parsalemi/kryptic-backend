@@ -58,7 +58,7 @@ overrides those values.
 | `JWT_2FA_SECRET` | no | blank derives it from `JWT_SECRET` |
 | `JWT_RESET_SECRET` | no | blank derives it from `JWT_SECRET` |
 | `RECOVERY_CODE_PEPPER` | no | blank derives it from `JWT_SECRET` |
-| `CORS_ORIGIN` | yes | browser origin allowed to call the API directly, e.g. `http://localhost:4200` locally or `http://localhost` for Compose |
+| `CORS_ORIGIN` | yes | browser origin allowed to call the API directly, e.g. `http://localhost:4200` locally, `http://127.0.0.1:8080` for local Compose, or `https://kryptic.example.com` behind a reverse proxy |
 | `ADMIN_USERNAME` | no | 3-50 chars; bootstrap `super_admin` account created/promoted on startup when both admin vars are set |
 | `ADMIN_PASSWORD` | no | at least 8 chars; required together with `ADMIN_USERNAME` |
 
@@ -87,11 +87,12 @@ frontend together.
 
    Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST=postgres`,
    `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGIN`, and optionally
-   `ADMIN_USERNAME` / `ADMIN_PASSWORD`, token lifetimes and pool sizes. The
-   parent `docker-compose.yml` defines no environment variables; it loads this
-   `.env` via `env_file` for both postgres and backend. The backend uses
-   `POSTGRES_*` as credential fallbacks, so do not duplicate credentials unless
-   you intentionally need different `DB_*` overrides.
+   `ADMIN_USERNAME` / `ADMIN_PASSWORD`, token lifetimes, pool sizes and
+   `FRONTEND_PORT` (default `8080`). The parent `docker-compose.yml` defines no
+   environment variables; it loads this `.env` via `env_file` for both postgres
+   and backend. The backend uses `POSTGRES_*` as credential fallbacks, so do not
+   duplicate credentials unless you intentionally need different `DB_*`
+   overrides.
 
 2. Build and start the stack from `kryptic/`:
 
@@ -103,12 +104,14 @@ frontend together.
    PostgreSQL and waits for its health check, then starts the backend. The
    backend container's entrypoint (`docker-entrypoint.sh`) runs
    `knex migrate:latest` against the compiled migrations and starts
-   `node dist/src/app.js`. The frontend nginx container is published on host
-   port `80` and proxies `/api`, `/uploads`, `/socket.io` and `/health` to
-   `backend:3000`. The backend port is not published to the host.
+   `node dist/src/app.js`. The frontend nginx container serves the app and
+   proxies `/api`, `/uploads`, `/socket.io` and `/health` to `backend:3000`.
+   It is published only on server loopback (`127.0.0.1:8080` by default) for a
+   host reverse proxy. The backend port is not published to the host.
 
-3. Open `http://localhost`. The backend health endpoint is reachable through
-   the frontend proxy at `/health`.
+3. Open `http://127.0.0.1:8080` (or your public HTTPS domain through the reverse
+   proxy). The backend health endpoint is reachable through the frontend proxy
+   at `/health`.
 
 4. From the `kryptic-backend/` folder you can use the equivalent npm helpers:
 
