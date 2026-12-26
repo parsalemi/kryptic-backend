@@ -1,13 +1,6 @@
 import { Session } from '../../models/session.model.js';
 import knex from '../knex.js';
 
-function getActiveSessions(userId: string) {
-  return knex('sessions')
-    .where('user_id', userId)
-    .where('is_revoked', false)
-    .where('expires_at', '>', knex.fn.now());
-}
-
 function isSessionExistsAndValid(refreshToken: string) {
   return knex('sessions')
     .where('refresh_token', refreshToken)
@@ -30,7 +23,6 @@ function revokeSession(refreshToken: string) {
 }
 
 export default {
-  getActiveSessions,
   insertSession,
   isSessionExistsAndValid,
   revokeSession,

@@ -1,19 +1,12 @@
 import bcrypt from 'bcryptjs';
-import {
-  AvatarId,
-  DEFAULT_AVATAR_ID,
-  isAvatarId,
-  toAvatarId,
-} from '../configs/avatars.js';
+import { AvatarId, isAvatarId, toAvatarId } from '../configs/avatars.js';
 import {
   PublicProfileDTO,
   SelfProfileDTO,
   User,
-  UserCreateDTO,
   isUserRole,
 } from '../models/user.model.js';
 import userDB from '../db/queries/user.queries.js';
-import { generateId } from '../utils/helpers.js';
 import { ApiError, isUniqueViolation } from '../utils/api-error.js';
 
 const SALT_ROUNDS = 10;
@@ -144,30 +137,6 @@ export class UserService {
     }
 
     return this.getSelfProfile(userId);
-  }
-
-  async createUser(data: UserCreateDTO): Promise<string> {
-    const existingUsername = await userDB.getUserByUsername(data.username);
-    if (existingUsername) {
-      throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
-    }
-
-    const userId = generateId();
-    await userDB.registerUser({
-      id: userId,
-      ...data,
-      role: 'user',
-      token_version: 0,
-      two_factor_enabled: false,
-      two_factor_secret: null,
-      avatar_id: DEFAULT_AVATAR_ID,
-      status: 'online',
-      last_seen_at: new Date(),
-      created_at: new Date(),
-      updated_at: new Date(),
-    });
-
-    return userId;
   }
 }
 

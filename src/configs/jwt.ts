@@ -87,14 +87,6 @@ export class JWTService {
     }
   }
 
-  static decodeToken(token: string): TokenPayload | null {
-    try {
-      return jwt.decode(token) as TokenPayload;
-    } catch (error) {
-      return null;
-    }
-  }
-
   static generateTwoFactorToken(userId: string, purpose: TwoFactorPurpose): string {
     return jwt.sign({ userId, purpose }, JWT_2FA_SECRET, {
       expiresIn: TWO_FACTOR_EXPIRES_IN,

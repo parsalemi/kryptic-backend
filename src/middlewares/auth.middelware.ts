@@ -46,28 +46,6 @@ export class AuthMiddleware {
     }
   }
 
-  async optionalAuthenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      if (token) {
-        try {
-          const payload: TokenPayload = JWTService.verifyAccessToken(token);
-          const user = await this.getCurrentUser(payload);
-          if (user) {
-            (req as AuthenticatedRequest).user = {
-              userId: payload.userId,
-              username: payload.username,
-              role: user.role,
-            };
-          }
-        } catch (error) {
-        }
-      }
-    }
-    next();
-  }
-
   requireAdmin(req: Request, res: Response, next: NextFunction): void {
     const user = (req as AuthenticatedRequest).user;
     if (!user) {
