@@ -4,8 +4,6 @@ export type UserStatus = 'online' | 'offline' | 'away' | 'busy';
 
 export type UserRole = 'user' | 'admin' | 'super_admin';
 
-export const USER_ROLES = ['user', 'admin', 'super_admin'] as const satisfies readonly UserRole[];
-
 export function isUserRole(value: unknown): value is UserRole {
   return value === 'user' || value === 'admin' || value === 'super_admin';
 }

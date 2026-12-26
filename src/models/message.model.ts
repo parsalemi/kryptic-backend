@@ -46,10 +46,6 @@ export interface MessageMarkReadDTO {
 }
 
 export interface MessageQueryFilters {
-  senderId?: string;
-  receiverId?: string;
-  isRead?: boolean;
-  isDeleted?: boolean;
   limit?: number;
   offset?: number;
 }

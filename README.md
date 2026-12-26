@@ -326,8 +326,6 @@ the same database.
 - `npm run migrate` applies migrations for development (`src/db/migrations`).
 - `npm run migrate:rollback` rolls back the last production/development batch
   using the active Knex config.
-- `npm run seed` runs Knex seeds from the configured seeds directory; the seed
-  directory is currently empty unless you add seeds.
 - On startup (`ensureBootstrapAdmin`), if both `ADMIN_USERNAME` and
   `ADMIN_PASSWORD` are set, the backend creates that account as `super_admin` if
   it does not exist, or promotes it and updates its password as needed. It is
@@ -400,7 +398,6 @@ events include `message_received`, `new_message`, `message_read`,
 | `npm start` | Run the compiled server (`NODE_ENV=production node dist/src/app.js`) |
 | `npm run migrate` | Apply Knex migrations |
 | `npm run migrate:rollback` | Roll back the last migration batch |
-| `npm run seed` | Run Knex seeds |
 | `npm run docker:build` | Build the `kryptic-backend` image from the backend `Dockerfile` |
 | `npm run docker:build:dev` | Build the `kryptic-backend:dev` image from the backend `Dockerfile` |
 | `npm run docker:build:prod` | Build the `kryptic-backend:prod` image from the backend `Dockerfile` |
@@ -423,7 +420,6 @@ src/
   db/
     migrations/         - Knex migrations (TypeScript)
     queries/            - database query helpers
-    seeds/              - Knex seeds
   events/               - domain event helpers
   jobs/                 - scheduled cleanup jobs
   middlewares/          - auth, validation, error handling
@@ -452,5 +448,4 @@ src/
 ## Tech stack
 
 Node.js 22, TypeScript, Express 5, Socket.IO, PostgreSQL 16, Knex, JWT,
-bcryptjs, speakeasy for TOTP, multer for encrypted uploads, Helmet,
-compression, express-rate-limit and dotenv.
+bcryptjs, speakeasy for TOTP, Helmet, compression and dotenv.

@@ -23,10 +23,3 @@ export async function startMessageCleanupJob(): Promise<void> {
     console.error('[job] initial message cleanup error:', error);
   }
 }
-
-export function stopMessageCleanupJob(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
-}

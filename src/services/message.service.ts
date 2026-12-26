@@ -1,4 +1,3 @@
-import { EncryptionService } from '../encryption.service.js';
 import {
   Message,
   MessageCreateDTO,
@@ -21,11 +20,9 @@ export interface SendMessageResult {
 }
 
 export class MessageService {
-  private readonly encryption: EncryptionService;
   private readonly media: MediaService;
 
   constructor() {
-    this.encryption = new EncryptionService();
     this.media = new MediaService();
   }
 
@@ -310,18 +307,6 @@ export class MessageService {
         }
       }),
     );
-  }
-
-  generateSessionKeyBundle(): {
-    sessionKey: string;
-    iv: string;
-  } {
-    const sessionKey = this.encryption.generateAESKey();
-    const iv = this.encryption.generateIV();
-    return {
-      sessionKey: sessionKey.toString('base64'),
-      iv: iv.toString('base64'),
-    };
   }
 }
 
