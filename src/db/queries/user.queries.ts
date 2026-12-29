@@ -50,6 +50,24 @@ function updateTwoFactor(
     });
 }
 
+function getMediaPathsForUser(userId: string): Promise<string[]> {
+  return knex('messages')
+    .select('media_path')
+    .where(function () {
+      this.where('sender_id', userId).orWhere('receiver_id', userId);
+    })
+    .whereNotNull('media_path')
+    .then((rows: Array<{ media_path: string | null }>) =>
+      rows
+        .map((row) => row.media_path)
+        .filter((mediaPath): mediaPath is string => !!mediaPath),
+    );
+}
+
+function deleteUser(userId: string): Promise<number> {
+  return knex('users').where('id', userId).del();
+}
+
 export default {
   getUserById,
   getUserByUsername,
@@ -57,4 +75,6 @@ export default {
   updateStatus,
   updateProfile,
   updateTwoFactor,
+  getMediaPathsForUser,
+  deleteUser,
 };

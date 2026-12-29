@@ -49,6 +49,12 @@ router.put(
   userController.updateProfile.bind(userController),
 );
 
+router.delete(
+  '/me',
+  authMiddleware.authenticate.bind(authMiddleware),
+  userController.deleteAccount.bind(userController),
+);
+
 router.get(
   '/search',
   authMiddleware.authenticate.bind(authMiddleware),

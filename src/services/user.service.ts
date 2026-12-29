@@ -7,7 +7,9 @@ import {
   isUserRole,
 } from '../models/user.model.js';
 import userDB from '../db/queries/user.queries.js';
+import { authEvents } from '../events/auth.events.js';
 import { ApiError, isUniqueViolation } from '../utils/api-error.js';
+import { mediaService } from './media.service.js';
 
 const SALT_ROUNDS = 10;
 
@@ -137,6 +139,44 @@ export class UserService {
     }
 
     return this.getSelfProfile(userId);
+  }
+
+  async deleteAccount(userId: string): Promise<void> {
+    const user = await userDB.getUserById(userId);
+    if (!user) {
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
+    }
+    if (user.role === 'super_admin') {
+      throw new ApiError(
+        400,
+        'SUPER_ADMIN_CANNOT_BE_DELETED',
+        'The super admin cannot be deleted',
+      );
+    }
+
+    const mediaPaths = await userDB.getMediaPathsForUser(userId);
+    const deleted = await userDB.deleteUser(userId);
+    if (deleted === 0) {
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
+    }
+
+    authEvents.emitCredentialsChanged(userId);
+    console.log(`[users] deleted ${user.username} (${userId})`);
+
+    await Promise.all(
+      mediaPaths.map(async (mediaPath) => {
+        try {
+          await mediaService.deleteFile(mediaPath);
+        } catch (error) {
+          console.error('[users] failed to delete media file:', error);
+        }
+      }),
+    );
+    try {
+      await mediaService.deleteUserDirectory(userId);
+    } catch (error) {
+      console.error('[users] failed to delete user media directory:', error);
+    }
   }
 }
 
