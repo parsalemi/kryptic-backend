@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MEDIA, isMediaType } from '../configs/media.js';
 import type {
@@ -96,6 +96,14 @@ export class MediaService {
         throw error;
       }
     }
+  }
+
+  async deleteUserDirectory(userId: string): Promise<void> {
+    const directory = path.resolve(MEDIA_ROOT, userId);
+    if (!directory.startsWith(`${MEDIA_ROOT}${path.sep}`)) {
+      return;
+    }
+    await rm(directory, { recursive: true, force: true });
   }
 
   private resolvePath(relativePath: string): string {

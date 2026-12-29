@@ -145,6 +145,21 @@ export class UserController {
       next(error);
     }
   }
+
+  async deleteAccount(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = (req as any).user?.userId;
+      if (!userId) {
+        sendError(res, 401, 'UNAUTHORIZED', 'Unauthorized');
+        return;
+      }
+
+      await this.userService.deleteAccount(userId);
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const userController = new UserController();
