@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import { UserService } from '../services/user.service.js';
 import { sendError } from '../utils/api-error.js';
+import { isValidUuid } from '../utils/helpers.js';
+import { emitToAll } from '../sockets/emitter.js';
 
 export class UserController {
   private readonly userService: UserService;
@@ -36,8 +38,12 @@ export class UserController {
         sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
+      if (!isValidUuid(userId)) {
+        sendError(res, 400, 'USER_ID_INVALID', 'Invalid user ID');
+        return;
+      }
 
-      const user = await this.userService.getPublicProfile(userId as string);
+      const user = await this.userService.getPublicProfile(userId);
       if (!user) {
         sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
@@ -56,8 +62,12 @@ export class UserController {
         sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
+      if (!isValidUuid(userId)) {
+        sendError(res, 400, 'USER_ID_INVALID', 'Invalid user ID');
+        return;
+      }
 
-      const result = await this.userService.getPublicKey(userId as string);
+      const result = await this.userService.getPublicKey(userId);
       if (!result) {
         sendError(res, 404, 'USER_NOT_FOUND', 'User not found');
         return;
@@ -140,6 +150,7 @@ export class UserController {
         userId,
         status as 'online' | 'offline' | 'busy' | 'away',
       );
+      emitToAll('presence_update', { userId, status });
       res.status(200).json({ status });
     } catch (error) {
       next(error);

@@ -5,6 +5,7 @@ import {
   type CreateUserInput,
 } from '../services/admin.service.js';
 import { sendError } from '../utils/api-error.js';
+import { isValidUuid } from '../utils/helpers.js';
 
 function parsePagination(
   req: Request,
@@ -85,6 +86,10 @@ export class AdminController {
         sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
+      if (!isValidUuid(userId)) {
+        sendError(res, 400, 'USER_ID_INVALID', 'Invalid user ID');
+        return;
+      }
 
       const role: 'user' | 'admin' = req.body.role === 'admin' ? 'admin' : 'user';
       const user = await adminService.updateRole(
@@ -105,6 +110,10 @@ export class AdminController {
         sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
         return;
       }
+      if (!isValidUuid(userId)) {
+        sendError(res, 400, 'USER_ID_INVALID', 'Invalid user ID');
+        return;
+      }
       const publicKey = typeof req.body.public_key === 'string' ? req.body.public_key : '';
       const user = await adminService.updatePublicKey(userId, publicKey);
       res.status(200).json({ user });
@@ -123,6 +132,10 @@ export class AdminController {
       }
       if (typeof userId !== 'string' || !userId) {
         sendError(res, 400, 'USER_ID_REQUIRED', 'User ID required');
+        return;
+      }
+      if (!isValidUuid(userId)) {
+        sendError(res, 400, 'USER_ID_INVALID', 'Invalid user ID');
         return;
       }
 

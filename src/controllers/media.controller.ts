@@ -4,6 +4,7 @@ import { AuthenticatedRequest } from '../middlewares/auth.middelware.js';
 import messageDB from '../db/queries/message.queries.js';
 import { mediaService } from '../services/media.service.js';
 import { sendError } from '../utils/api-error.js';
+import { isValidUuid } from '../utils/helpers.js';
 
 export class MediaController {
   async upload(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -58,6 +59,10 @@ export class MediaController {
       const mediaId = req.params['mediaId'];
       if (typeof mediaId !== 'string' || !mediaId) {
         sendError(res, 400, 'MEDIA_ID_REQUIRED', 'Media ID required');
+        return;
+      }
+      if (!isValidUuid(mediaId)) {
+        sendError(res, 400, 'MEDIA_ID_INVALID', 'Invalid media id.');
         return;
       }
 

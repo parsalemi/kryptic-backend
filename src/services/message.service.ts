@@ -1,6 +1,5 @@
 import {
   Message,
-  MessageCreateDTO,
   MessageMarkReadDTO,
   ResendRequestDTO,
   ResendRequestRow,
@@ -12,11 +11,22 @@ import resendRequestDB, {
 } from '../db/queries/resend-request.queries.js';
 import userDB from '../db/queries/user.queries.js';
 import { ApiError } from '../utils/api-error.js';
+import {
+  parsePagination,
+  validateSendMessagePayload,
+  validateUuidField,
+  type MessageSendPayload,
+} from '../utils/validators.js';
 import { MediaService } from './media.service.js';
 
 export interface SendMessageResult {
   message: Message;
   resolvedResendRequests: ResendRequestDTO[];
+}
+
+export interface MarkReadResult {
+  message: Message;
+  changed: boolean;
 }
 
 export class MessageService {
@@ -28,11 +38,19 @@ export class MessageService {
 
   // Stores client-encrypted content; resends must reference the sender's own message
   // for the same recipient and resolve any pending resend request.
-  async sendMessage(
-    senderId: string,
-    dto: Omit<MessageCreateDTO, 'sender_id'>,
-  ): Promise<SendMessageResult> {
-    const { receiver_id: receiverId } = dto;
+  async sendMessage(senderId: string, dto: MessageSendPayload): Promise<SendMessageResult> {
+    const validated = validateSendMessagePayload(dto);
+    const {
+      receiver_id: receiverId,
+      content,
+      session_key,
+      sender_key,
+      iv,
+      auth_tag,
+      resent_from_message_id,
+      media_id,
+      media_type,
+    } = validated;
 
     const receiver = await userDB.getUserById(receiverId);
     if (!receiver) {
@@ -43,8 +61,8 @@ export class MessageService {
     }
 
     let resentSource: Message | undefined;
-    if (dto.resent_from_message_id) {
-      resentSource = await messageDB.getMessageById(dto.resent_from_message_id);
+    if (resent_from_message_id) {
+      resentSource = await messageDB.getMessageById(resent_from_message_id);
       if (!resentSource) {
         throw new ApiError(
           404,
@@ -62,19 +80,19 @@ export class MessageService {
     }
 
     const claimedMedia =
-      dto.media_id !== undefined
-        ? this.media.claimOwned(senderId, dto.media_id, dto.media_type)
+      media_id !== undefined
+        ? this.media.claimOwned(senderId, media_id, media_type)
         : undefined;
 
     const created = await messageDB.createMessage({
       sender_id: senderId,
       receiver_id: receiverId,
-      content: dto.content,
-      session_key: dto.session_key,
-      ...(dto.sender_key !== undefined && { sender_key: dto.sender_key }),
+      content,
+      session_key,
+      ...(sender_key !== undefined && { sender_key }),
       ...(resentSource !== undefined && { resent_from_message_id: resentSource.id }),
-      iv: dto.iv,
-      auth_tag: dto.auth_tag,
+      iv,
+      auth_tag,
       ...(claimedMedia !== undefined && {
         media_id: claimedMedia.id,
         media_type: claimedMedia.type,
@@ -107,7 +125,8 @@ export class MessageService {
     limit = 50,
     offset = 0,
   ): Promise<Message[]> {
-    return messageDB.getMessagesBetweenUsers(userId1, userId2, { limit, offset });
+    const pagination = parsePagination(limit, offset, { limit: 50, offset: 0 });
+    return messageDB.getMessagesBetweenUsers(userId1, userId2, pagination);
   }
 
   async getConversations(userId: string): Promise<Message[]> {
@@ -132,8 +151,13 @@ export class MessageService {
     return messageDB.getUnreadMessages(userId);
   }
 
-  async markMessageAsRead(data: MessageMarkReadDTO): Promise<Message> {
-    const { messageId, readerId } = data;
+  async markMessageAsRead(data: MessageMarkReadDTO): Promise<MarkReadResult> {
+    const messageId = validateUuidField(
+      data.messageId,
+      'MESSAGE_ID_INVALID',
+      'Invalid message ID',
+    );
+    const readerId = validateUuidField(data.readerId, 'USER_ID_INVALID', 'Invalid user ID');
 
     const message = await messageDB.getMessageById(messageId);
     if (!message) {
@@ -147,7 +171,7 @@ export class MessageService {
       );
     }
     if (message.is_read) {
-      return message;
+      return { message, changed: false };
     }
 
     const updated = await messageDB.markMessageAsRead(messageId);
@@ -155,7 +179,7 @@ export class MessageService {
       throw new Error('Failed to mark message as read');
     }
 
-    return updated;
+    return { message: updated, changed: true };
   }
 
   async cleanupOrphanedMedia(maxAgeMs = 24 * 60 * 60 * 1000): Promise<number> {
@@ -173,6 +197,7 @@ export class MessageService {
   }
 
   async deleteMessage(messageId: string, userId: string): Promise<void> {
+    validateUuidField(messageId, 'MESSAGE_ID_INVALID', 'Invalid message ID');
     const message = await messageDB.getMessageById(messageId);
     if (!message) {
       throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Message not found');
@@ -195,6 +220,7 @@ export class MessageService {
   }
 
   async requestResend(messageId: string, requesterId: string): Promise<ResendRequestDTO> {
+    validateUuidField(messageId, 'MESSAGE_ID_INVALID', 'Invalid message ID');
     const message = await messageDB.getMessageById(messageId);
     if (!message) {
       throw new ApiError(
@@ -242,6 +268,7 @@ export class MessageService {
   }
 
   async dismissResendRequest(requestId: string, senderId: string): Promise<ResendRequestDTO> {
+    validateUuidField(requestId, 'RESEND_REQUEST_ID_INVALID', 'Invalid resend request ID');
     const existing = await resendRequestDB.getById(requestId);
     if (!existing) {
       throw new ApiError(404, 'RESEND_REQUEST_NOT_FOUND', 'Resend request not found');

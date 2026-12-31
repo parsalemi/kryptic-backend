@@ -1,11 +1,12 @@
 import { Server, Socket } from 'socket.io';
 import { JWTService } from '../configs/jwt.js';
 import { toErrorPayload } from '../utils/api-error.js';
+import { isValidUuid } from '../utils/helpers.js';
 import { messageService } from '../services/message.service.js';
 import { userService } from '../services/user.service.js';
 import userDB from '../db/queries/user.queries.js';
 import { authEvents } from '../events/auth.events.js';
-import { bindSocketServer } from './emitter.js';
+import { bindSocketServer, emitToConversation, emitToUser } from './emitter.js';
 
 type UserStatus = 'online' | 'offline' | 'busy' | 'away';
 
@@ -56,6 +57,31 @@ async function authenticate(
   }
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function parseTypingPayload(
+  data: unknown,
+): { conversationId: string; receiverId: string } | null {
+  const record = asRecord(data);
+  const conversationId = record['conversationId'];
+  const receiverId = record['receiverId'];
+  if (
+    typeof conversationId !== 'string' ||
+    conversationId.length === 0 ||
+    conversationId.length > 100
+  ) {
+    return null;
+  }
+  if (!isValidUuid(receiverId)) {
+    return null;
+  }
+  return { conversationId, receiverId };
+}
+
 export function initSockets(io: Server): void {
   bindSocketServer(io);
   io.use(authenticate);
@@ -87,77 +113,61 @@ export function initSockets(io: Server): void {
 
     void setPresence(io, userId, 'online');
 
-    socket.on(
-      'join_conversation',
-      (otherUserId: string) => {
-        const room = [userId, otherUserId].sort().join(':');
-        socket.join(`conv:${room}`);
-      },
-    );
+    socket.on('join_conversation', (otherUserId: unknown) => {
+      if (!isValidUuid(otherUserId) || otherUserId === userId) {
+        return;
+      }
+      const room = [userId, otherUserId].sort().join(':');
+      void socket.join(`conv:${room}`);
+    });
 
     socket.on(
       'send_message',
       async (
-        payload: {
-          receiverId: string;
-          content: string;
-          sessionKey: string;
-          senderKey?: string;
-          iv: string;
-          authTag: string;
-          resentFromMessageId?: string;
-          mediaId?: string;
-          mediaType?: 'image' | 'video' | 'audio' | 'file';
-        },
+        payload: unknown,
         callback?: (
           result: { ok: boolean; messageId?: string; error?: string; code?: string },
         ) => void,
       ) => {
         const senderId = socket.userId as string;
         try {
+          const data = asRecord(payload);
           const { message, resolvedResendRequests } = await messageService.sendMessage(
             senderId,
             {
-              receiver_id: payload.receiverId,
-              content: payload.content,
-              session_key: payload.sessionKey,
-              ...(payload.senderKey !== undefined && { sender_key: payload.senderKey }),
-              ...(payload.resentFromMessageId !== undefined && {
-                resent_from_message_id: payload.resentFromMessageId,
+              receiver_id: data['receiverId'],
+              content: data['content'],
+              session_key: data['sessionKey'],
+              ...(data['senderKey'] !== undefined && { sender_key: data['senderKey'] }),
+              ...(data['resentFromMessageId'] !== undefined && {
+                resent_from_message_id: data['resentFromMessageId'],
               }),
-              iv: payload.iv,
-              auth_tag: payload.authTag,
-              ...(payload.mediaId !== undefined && { media_id: payload.mediaId }),
-              ...(payload.mediaType !== undefined && { media_type: payload.mediaType }),
+              iv: data['iv'],
+              auth_tag: data['authTag'],
+              ...(data['mediaId'] !== undefined && { media_id: data['mediaId'] }),
+              ...(data['mediaType'] !== undefined && { media_type: data['mediaType'] }),
             },
           );
 
-          const room = [senderId, payload.receiverId].sort().join(':');
-
-          io.to(`conv:${room}`).emit('message_received', {
-            message,
-            conversationId: room,
-          });
-
-          io.to(`user:${payload.receiverId}`).emit('new_message', {
-            message,
-            conversationId: room,
-          });
+          const room = [senderId, message.receiver_id].sort().join(':');
+          const event = { message, conversationId: room };
+          emitToConversation(senderId, message.receiver_id, 'message_received', event);
+          emitToUser(message.receiver_id, 'new_message', event);
 
           for (const request of resolvedResendRequests) {
-            const event = { request };
-            io.to(`user:${request.requester_id}`).emit('resend_request_resolved', event);
-            io.to(`user:${request.sender_id}`).emit('resend_request_resolved', event);
+            const resolvedEvent = { request };
+            emitToUser(request.requester_id, 'resend_request_resolved', resolvedEvent);
+            emitToUser(request.sender_id, 'resend_request_resolved', resolvedEvent);
           }
 
           callback?.({ ok: true, messageId: message.id });
         } catch (error) {
           console.error('[socket] send_message error:', error);
-          const payload = toErrorPayload(error);
+          const errorPayload = toErrorPayload(error);
           callback?.({
             ok: false,
-            code: payload.code,
-            error: payload.message,
+            code: errorPayload.code,
+            error: errorPayload.message,
           });
         }
       },
@@ -166,60 +176,61 @@ export function initSockets(io: Server): void {
     socket.on(
       'mark_read',
       async (
-        payload: { messageId: string },
-        callback?: (
-          result: { ok: boolean; error?: string; code?: string },
-        ) => void,
+        payload: unknown,
+        callback?: (result: { ok: boolean; error?: string; code?: string }) => void,
       ) => {
         const readerId = socket.userId as string;
         try {
-          const message = await messageService.markMessageAsRead({
-            messageId: payload.messageId,
+          const data = asRecord(payload);
+          const { message, changed } = await messageService.markMessageAsRead({
+            messageId: data['messageId'] as string,
             readerId,
           });
 
-          io.to(`user:${message.sender_id}`).emit('message_read', {
-            messageId: message.id,
-            readerId,
-            readAt: message.read_at
-              ? new Date(message.read_at).toISOString()
-              : new Date().toISOString(),
-          });
+          if (changed) {
+            emitToUser(message.sender_id, 'message_read', {
+              messageId: message.id,
+              readerId,
+              readAt: message.read_at
+                ? new Date(message.read_at).toISOString()
+                : new Date().toISOString(),
+            });
+          }
 
           callback?.({ ok: true });
         } catch (error) {
           console.error('[socket] mark_read error:', error);
-          const payload = toErrorPayload(error);
+          const errorPayload = toErrorPayload(error);
           callback?.({
             ok: false,
-            code: payload.code,
-            error: payload.message,
+            code: errorPayload.code,
+            error: errorPayload.message,
           });
         }
       },
     );
 
-    socket.on(
-      'typing_start',
-      (data: { conversationId: string; receiverId: string }) => {
-        const senderId = socket.userId as string;
-        io.to(`user:${data.receiverId}`).emit('typing_start', {
-          conversationId: data.conversationId,
-          senderId,
-        });
-      },
-    );
+    socket.on('typing_start', (data: unknown) => {
+      const typing = parseTypingPayload(data);
+      if (!typing || typing.receiverId === socket.userId) {
+        return;
+      }
+      emitToUser(typing.receiverId, 'typing_start', {
+        conversationId: typing.conversationId,
+        senderId: socket.userId,
+      });
+    });
 
-    socket.on(
-      'typing_stop',
-      (data: { conversationId: string; receiverId: string }) => {
-        const senderId = socket.userId as string;
-        io.to(`user:${data.receiverId}`).emit('typing_stop', {
-          conversationId: data.conversationId,
-          senderId,
-        });
-      },
-    );
+    socket.on('typing_stop', (data: unknown) => {
+      const typing = parseTypingPayload(data);
+      if (!typing || typing.receiverId === socket.userId) {
+        return;
+      }
+      emitToUser(typing.receiverId, 'typing_stop', {
+        conversationId: typing.conversationId,
+        senderId: socket.userId,
+      });
+    });
 
     socket.on('disconnect', async () => {
       const userSockets = socketsByUser.get(userId);
