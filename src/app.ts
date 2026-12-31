@@ -14,6 +14,7 @@ import { startMessageCleanupJob } from './jobs/message-cleanup.job.js';
 import { ensureBootstrapAdmin } from './services/admin.service.js';
 import { sendError, toErrorPayload } from './utils/api-error.js';
 import { loadEnv } from './configs/load-env.js';
+import { rateLimit } from './middlewares/rate-limit.middleware.js';
 
 loadEnv();
 
@@ -34,6 +35,8 @@ const corsOption = {
 };
 
 const app = express();
+// nginx proxies requests to the backend; trust its forwarded client address.
+app.set('trust proxy', 1);
 const httpServer = createServer(app);
 
 const PORT = process.env['PORT'] || 3000;
@@ -50,10 +53,35 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 app.use('/uploads/profile', express.static('uploads/profile'));
 
-app.use('/api/auth', authRoute);
+app.use(
+  '/api',
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 3000,
+  }),
+);
+app.use(
+  '/api/auth',
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 50,
+    code: 'RATE_LIMITED_AUTH',
+    message: 'Too many authentication attempts. Please try again later.',
+  }),
+  authRoute,
+);
 app.use('/api/messages', messageRoute);
 app.use('/api/users', userRoute);
-app.use('/api/media', mediaRoute);
+app.use(
+  '/api/media',
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    code: 'RATE_LIMITED_MEDIA',
+    message: 'Too many media requests. Please try again later.',
+  }),
+  mediaRoute,
+);
 app.use('/api/admin', adminRoute);
 
 app.get('/', (_req, res) => {
