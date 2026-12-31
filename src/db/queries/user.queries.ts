@@ -28,7 +28,9 @@ function updateStatus(
 
 function updateProfile(
   userId: string,
-  updates: Partial<Pick<User, 'username' | 'password' | 'public_key' | 'avatar_id'>>,
+  updates: Partial<
+    Pick<User, 'username' | 'password' | 'public_key' | 'avatar_id' | 'token_version'>
+  >,
 ): Promise<number> {
   return knex('users')
     .where('id', userId)

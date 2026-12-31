@@ -1,5 +1,4 @@
 import bcrypt from 'bcryptjs';
-import { createPublicKey } from 'node:crypto';
 import os from 'node:os';
 import { statfs } from 'node:fs/promises';
 import { DEFAULT_AVATAR_ID, toAvatarId, type AvatarId } from '../configs/avatars.js';
@@ -10,9 +9,12 @@ import adminDB, {
   type AdminUserRow,
 } from '../db/queries/admin.queries.js';
 import userDB from '../db/queries/user.queries.js';
+import messageDB from '../db/queries/message.queries.js';
 import knex from '../db/knex.js';
 import { generateId } from '../utils/helpers.js';
 import { ApiError, isUniqueViolation } from '../utils/api-error.js';
+import { normalizePublicKey } from '../utils/public-key.js';
+import { authEvents } from '../events/auth.events.js';
 import { mediaService } from './media.service.js';
 
 const SALT_ROUNDS = 12;
@@ -170,29 +172,6 @@ function toAdminMessage(row: AdminMessageRow): AdminMessageDTO {
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
   };
-}
-
-function normalizePublicKey(input: string): string {
-  const pem = input.trim().replace(/\r\n/g, '\n');
-  const hasPublicKeyFrame =
-    /-----BEGIN (RSA )?PUBLIC KEY-----/.test(pem) &&
-    /-----END (RSA )?PUBLIC KEY-----/.test(pem);
-  if (!hasPublicKeyFrame) {
-    throw new ApiError(400, 'PUBLIC_KEY_NOT_PEM', 'Public key is not a valid PEM key');
-  }
-
-  let publicKey;
-  try {
-    publicKey = createPublicKey(pem);
-  } catch {
-    throw new ApiError(400, 'PUBLIC_KEY_NOT_PEM', 'Public key is not a valid PEM key');
-  }
-
-  if (publicKey.asymmetricKeyType !== 'rsa') {
-    throw new ApiError(400, 'PUBLIC_KEY_NOT_RSA', 'Public key must be an RSA key');
-  }
-
-  return pem;
 }
 
 function roundPercent(value: number): number {
@@ -384,10 +363,17 @@ export class AdminService {
     }
 
     const mediaPaths = await adminDB.getMediaPathsForUser(userId);
-    await adminDB.deleteUser(userId);
+    const deleted = await adminDB.deleteUser(userId);
+    if (deleted === 0) {
+      throw new ApiError(404, 'USER_NOT_FOUND', 'User not found');
+    }
+    authEvents.emitCredentialsChanged(userId);
     console.log(`[users] deleted ${user.username} (${userId})`);
+
+    const stillReferenced = new Set(await messageDB.getActiveMediaPaths(mediaPaths));
+    const unreferencedMedia = mediaPaths.filter((mediaPath) => !stillReferenced.has(mediaPath));
     await Promise.all(
-      mediaPaths.map(async (mediaPath) => {
+      unreferencedMedia.map(async (mediaPath) => {
         try {
           await mediaService.deleteFile(mediaPath);
         } catch (error) {
@@ -395,6 +381,11 @@ export class AdminService {
         }
       }),
     );
+    try {
+      await mediaService.deleteUserDirectory(userId);
+    } catch (error) {
+      console.error('[admin] failed to delete user media directory:', error);
+    }
   }
 
   async listMessages(limit: number, offset: number): Promise<AdminMessagePage> {

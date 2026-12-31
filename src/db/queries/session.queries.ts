@@ -22,8 +22,19 @@ function revokeSession(refreshToken: string) {
     });
 }
 
+function revokeAllSessionsForUser(userId: string) {
+  return knex('sessions')
+    .where('user_id', userId)
+    .where('is_revoked', false)
+    .update({
+      is_revoked: true,
+      updated_at: knex.fn.now(),
+    });
+}
+
 export default {
   insertSession,
   isSessionExistsAndValid,
   revokeSession,
+  revokeAllSessionsForUser,
 };

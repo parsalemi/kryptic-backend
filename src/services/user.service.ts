@@ -7,11 +7,14 @@ import {
   isUserRole,
 } from '../models/user.model.js';
 import userDB from '../db/queries/user.queries.js';
+import sessionDB from '../db/queries/session.queries.js';
+import messageDB from '../db/queries/message.queries.js';
 import { authEvents } from '../events/auth.events.js';
 import { ApiError, isUniqueViolation } from '../utils/api-error.js';
+import { normalizePublicKey } from '../utils/public-key.js';
 import { mediaService } from './media.service.js';
 
-const SALT_ROUNDS = 10;
+const SALT_ROUNDS = 12;
 
 export interface ProfileUpdateDTO {
   username?: string;
@@ -70,7 +73,7 @@ export class UserService {
     username: string,
     currentUserId: string,
   ): Promise<PublicProfileDTO | null> {
-    const user = await userDB.getUserByUsername(username);
+    const user = await userDB.getUserByUsername(username.trim());
     if (!user || user.id === currentUserId) {
       return null;
     }
@@ -98,23 +101,30 @@ export class UserService {
     }
 
     const patch: Partial<
-      Pick<User, 'username' | 'password' | 'public_key' | 'avatar_id'>
+      Pick<User, 'username' | 'password' | 'public_key' | 'avatar_id' | 'token_version'>
     > = {};
+    let passwordChanged = false;
 
-    if (updates.username && updates.username !== user.username) {
-      const existing = await userDB.getUserByUsername(updates.username);
+    const nextUsername = updates.username?.trim();
+    if (nextUsername && nextUsername !== user.username) {
+      const existing = await userDB.getUserByUsername(nextUsername);
       if (existing && existing.id !== userId) {
         throw new ApiError(409, 'USERNAME_TAKEN', 'Username already taken');
       }
-      patch.username = updates.username;
+      patch.username = nextUsername;
     }
 
     if (updates.password) {
       patch.password = await bcrypt.hash(updates.password, SALT_ROUNDS);
+      patch.token_version = user.token_version + 1;
+      passwordChanged = true;
     }
 
-    if (updates.public_key && updates.public_key !== user.public_key) {
-      patch.public_key = updates.public_key;
+    if (updates.public_key) {
+      const publicKey = normalizePublicKey(updates.public_key);
+      if (publicKey !== user.public_key) {
+        patch.public_key = publicKey;
+      }
     }
 
     if (updates.avatar_id !== undefined && updates.avatar_id !== user.avatar_id) {
@@ -135,6 +145,14 @@ export class UserService {
       }
       if (patch.public_key) {
         console.log(`[users] generated new keys for ${patch.username ?? user.username} (${userId})`);
+      }
+      if (passwordChanged) {
+        try {
+          await sessionDB.revokeAllSessionsForUser(userId);
+        } catch (error) {
+          console.error('[users] failed to revoke sessions after password change:', error);
+        }
+        authEvents.emitCredentialsChanged(userId);
       }
     }
 
@@ -163,8 +181,10 @@ export class UserService {
     authEvents.emitCredentialsChanged(userId);
     console.log(`[users] deleted ${user.username} (${userId})`);
 
+    const stillReferenced = new Set(await messageDB.getActiveMediaPaths(mediaPaths));
+    const unreferencedMedia = mediaPaths.filter((mediaPath) => !stillReferenced.has(mediaPath));
     await Promise.all(
-      mediaPaths.map(async (mediaPath) => {
+      unreferencedMedia.map(async (mediaPath) => {
         try {
           await mediaService.deleteFile(mediaPath);
         } catch (error) {
