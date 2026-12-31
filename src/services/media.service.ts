@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MEDIA, isMediaType } from '../configs/media.js';
 import type {
@@ -104,6 +104,63 @@ export class MediaService {
       return;
     }
     await rm(directory, { recursive: true, force: true });
+  }
+
+  async cleanupOrphanedFiles(
+    referencedRelativePaths: Set<string>,
+    maxAgeMs: number,
+  ): Promise<number> {
+    const cutoff = Date.now() - maxAgeMs;
+    let directories;
+    try {
+      directories = await readdir(MEDIA_ROOT, { withFileTypes: true });
+    } catch (error: unknown) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return 0;
+      }
+      throw error;
+    }
+
+    let deleted = 0;
+    for (const directory of directories) {
+      if (!directory.isDirectory()) {
+        continue;
+      }
+      const directoryPath = path.join(MEDIA_ROOT, directory.name);
+      let files;
+      try {
+        files = await readdir(directoryPath, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const file of files) {
+        if (!file.isFile() || !file.name.endsWith('.bin')) {
+          continue;
+        }
+        const relativePath = path.posix.join(
+          MEDIA.STORAGE_DIR,
+          directory.name,
+          file.name,
+        );
+        if (referencedRelativePaths.has(relativePath)) {
+          continue;
+        }
+        const absolutePath = path.join(directoryPath, file.name);
+        try {
+          const fileStat = await stat(absolutePath);
+          if (fileStat.mtimeMs > cutoff) {
+            continue;
+          }
+          await unlink(absolutePath);
+          deleted += 1;
+        } catch (error: unknown) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            console.error('[media] failed to clean up orphaned file:', error);
+          }
+        }
+      }
+    }
+    return deleted;
   }
 
   private resolvePath(relativePath: string): string {

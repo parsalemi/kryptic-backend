@@ -127,6 +127,17 @@ function getActiveMediaPaths(mediaPaths: string[]): Promise<string[]> {
     );
 }
 
+function getAllMediaPaths(): Promise<string[]> {
+  return knex('messages')
+    .distinct('media_path')
+    .whereNotNull('media_path')
+    .then((rows: Array<{ media_path: string | null }>) =>
+      rows
+        .map((row) => row.media_path)
+        .filter((mediaPath): mediaPath is string => !!mediaPath),
+    );
+}
+
 function hardDeleteMessage(messageId: string): Promise<number> {
   return knex('messages').where('id', messageId).del();
 }
@@ -146,6 +157,7 @@ export default {
   purgeExpiredMessages,
   getExpiredMediaPaths,
   getActiveMediaPaths,
+  getAllMediaPaths,
   hardDeleteMessage,
   createMessage,
 };

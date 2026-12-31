@@ -158,6 +158,11 @@ export class MessageService {
     return updated;
   }
 
+  async cleanupOrphanedMedia(maxAgeMs = 24 * 60 * 60 * 1000): Promise<number> {
+    const referenced = new Set(await messageDB.getAllMediaPaths());
+    return this.media.cleanupOrphanedFiles(referenced, maxAgeMs);
+  }
+
   // Delete expired rows first, then unlink media files no longer referenced by any live message.
   async purgeExpiredMessages(): Promise<number> {
     const mediaPaths = await messageDB.getExpiredMediaPaths();
