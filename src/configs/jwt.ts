@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { UserRole } from '../models/user.model.js';
 import { ApiError } from '../utils/api-error.js';
@@ -5,10 +6,24 @@ import { loadEnv } from './load-env.js';
 
 loadEnv();
 
-const JWT_SECRET = process.env['JWT_SECRET'] || '';
-const JWT_RESRESH_SECRET = process.env['JWT_REFRESH_SECRET'] || '';
-const JWT_EXPIRES_IN: jwt.SignOptions['expiresIn'] = (process.env['JWT_EXPIRES_IN'] || '7d') as jwt.SignOptions['expiresIn'];
-const JWT_REFRESH_EXPIRES_IN: jwt.SignOptions['expiresIn'] = (process.env['JWT_REFRESH_EXPIRES_IN'] || '30d') as jwt.SignOptions['expiresIn'];
+function requiredSecret(name: 'JWT_SECRET' | 'JWT_REFRESH_SECRET'): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`${name} environment variable is required`);
+  }
+  return value;
+}
+
+const JWT_SECRET = requiredSecret('JWT_SECRET');
+const JWT_REFRESH_SECRET = requiredSecret('JWT_REFRESH_SECRET');
+
+if (JWT_SECRET === JWT_REFRESH_SECRET) {
+  throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be different values');
+}
+
+type ExpiresIn = NonNullable<jwt.SignOptions['expiresIn']>;
+const JWT_EXPIRES_IN = (process.env['JWT_EXPIRES_IN'] || '7d') as ExpiresIn;
+const JWT_REFRESH_EXPIRES_IN = (process.env['JWT_REFRESH_EXPIRES_IN'] || '30d') as ExpiresIn;
 
 const JWT_2FA_SECRET =
   process.env['JWT_2FA_SECRET'] || `${JWT_SECRET}:two-factor`;
@@ -51,24 +66,55 @@ export interface TokenResponse {
   expiresIn: number;
 }
 
+function signAccessToken(payload: TokenPayload): string {
+  return jwt.sign(payload, JWT_SECRET, {
+    expiresIn: JWT_EXPIRES_IN,
+    jwtid: randomUUID(),
+  });
+}
+
+function tokenExpiry(token: string): Date {
+  const decoded = jwt.decode(token);
+  if (!decoded || typeof decoded !== 'object' || typeof decoded.exp !== 'number') {
+    throw new Error('Failed to determine token expiry');
+  }
+  return new Date(decoded.exp * 1000);
+}
+
 export class JWTService {
   static generateTokens(payload: TokenPayload): TokenResponse {
-    const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN || '7d' });
+    const accessToken = signAccessToken(payload);
     const refreshPayload: RefreshTokenPayload = {
       userId: payload.userId,
       tokenVersion: payload.tokenVersion,
     };
-    const refreshToken = jwt.sign(
-      refreshPayload,
-      JWT_RESRESH_SECRET,
-      { expiresIn: JWT_REFRESH_EXPIRES_IN || '30d' }
-    );
+    const refreshToken = jwt.sign(refreshPayload, JWT_REFRESH_SECRET, {
+      expiresIn: JWT_REFRESH_EXPIRES_IN,
+      jwtid: randomUUID(),
+    });
+
+    const decodedAccess = jwt.decode(accessToken);
+    const expiresIn =
+      decodedAccess &&
+      typeof decodedAccess === 'object' &&
+      typeof decodedAccess.exp === 'number' &&
+      typeof decodedAccess.iat === 'number'
+        ? decodedAccess.exp - decodedAccess.iat
+        : 0;
 
     return {
       accessToken,
       refreshToken,
-      expiresIn: 7 * 24 * 60 * 60
+      expiresIn,
     };
+  }
+
+  static signAccessToken(payload: TokenPayload): string {
+    return signAccessToken(payload);
+  }
+
+  static getTokenExpiry(token: string): Date {
+    return tokenExpiry(token);
   }
 
   static verifyAccessToken(token: string): TokenPayload {
@@ -81,7 +127,7 @@ export class JWTService {
 
   static verifyRefreshToken(token: string): RefreshTokenPayload {
     try {
-      return jwt.verify(token, JWT_RESRESH_SECRET) as RefreshTokenPayload;
+      return jwt.verify(token, JWT_REFRESH_SECRET) as RefreshTokenPayload;
     } catch {
       throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Invalid or expired refresh token');
     }
@@ -90,6 +136,7 @@ export class JWTService {
   static generateTwoFactorToken(userId: string, purpose: TwoFactorPurpose): string {
     return jwt.sign({ userId, purpose }, JWT_2FA_SECRET, {
       expiresIn: TWO_FACTOR_EXPIRES_IN,
+      jwtid: randomUUID(),
     });
   }
 
@@ -113,6 +160,7 @@ export class JWTService {
     };
     return jwt.sign(payload, JWT_RESET_SECRET, {
       expiresIn: PASSWORD_RESET_EXPIRES_IN,
+      jwtid: randomUUID(),
     });
   }
 

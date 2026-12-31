@@ -110,8 +110,12 @@ export class AuthController {
 
   async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { refreshToken } = req.body;
-      if (!refreshToken) {
+      const body: unknown = req.body;
+      const refreshToken =
+        body && typeof body === 'object'
+          ? (body as { refreshToken?: unknown }).refreshToken
+          : undefined;
+      if (typeof refreshToken !== 'string' || refreshToken.trim().length === 0) {
         sendError(res, 400, 'REFRESH_TOKEN_REQUIRED', 'Refresh token required');
         return;
       }
@@ -126,8 +130,12 @@ export class AuthController {
 
   async refreshToken(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const refreshToken = req.body;
-      if (!refreshToken) {
+      const body: unknown = req.body;
+      const refreshToken =
+        body && typeof body === 'object'
+          ? (body as { refreshToken?: unknown }).refreshToken
+          : undefined;
+      if (typeof refreshToken !== 'string' || refreshToken.trim().length === 0) {
         sendError(res, 400, 'REFRESH_TOKEN_REQUIRED', 'Refresh token required');
         return;
       }

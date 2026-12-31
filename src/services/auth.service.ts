@@ -1,6 +1,5 @@
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
-import jwt from 'jsonwebtoken';
 import { DEFAULT_AVATAR_ID, toAvatarId } from '../configs/avatars.js';
 import { JWTService, TokenPayload } from '../configs/jwt.js';
 import { UserLoginDTO, UserCreateDTO, User, AuthUserDTO, isUserRole } from '../models/user.model.js';
@@ -247,7 +246,7 @@ export class AuthService {
 
     const tokens = JWTService.generateTokens(payload);
     const now = new Date();
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = JWTService.getTokenExpiry(tokens.refreshToken);
 
     await sessionDB.insertSession({
       id: uuidv4(),
@@ -322,11 +321,7 @@ export class AuthService {
       tokenVersion: user.token_version,
     };
 
-    const newAccessToken = jwt.sign(
-      newPayload,
-      (process.env['JWT_SECRET'] as string),
-      { expiresIn: process.env['JWT_EXPIRES_IN'] as jwt.SignOptions['expiresIn'] || '7d'}
-    );
+    const newAccessToken = JWTService.signAccessToken(newPayload);
 
     return { accessToken: newAccessToken };
   }
